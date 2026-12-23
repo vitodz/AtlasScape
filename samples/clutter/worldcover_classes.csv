@@ -1,0 +1,14 @@
+# ESA WorldCover 2021 classes - INDICATIVE losses in dB, relative to the
+# Hata/SPM "urban" baseline (built-up = 0). To be calibrated with drive tests.
+code,name,loss_db,height_m,color
+10,Tree cover,-3,10,#006400
+20,Shrubland,-8,2,#ffbb22
+30,Grassland,-10,0,#ffff4c
+40,Cropland,-10,0,#f096ff
+50,Built-up,0,12,#fa0000
+60,Bare / sparse vegetation,-12,0,#b4b4b4
+70,Snow and ice,-12,0,#f0f0f0
+80,Permanent water bodies,-15,0,#0064c8
+90,Herbaceous wetland,-10,0,#0096a0
+95,Mangroves,-5,5,#00cf75
+100,Moss and lichen,-12,0,#fae6a0

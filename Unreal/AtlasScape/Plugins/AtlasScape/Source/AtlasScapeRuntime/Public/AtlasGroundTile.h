@@ -1,0 +1,39 @@
+// AtlasScape - one ground tile of the tile pack, as its own actor (select, hide, inspect).
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "AtlasGroundTile.generated.h"
+
+class UProceduralMeshComponent;
+class UMaterialInterface;
+
+UCLASS(NotPlaceable)
+class ATLASSCAPERUNTIME_API AAtlasGroundTile : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AAtlasGroundTile();
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AtlasScape") FString TileName;
+	// Tile extent, in metres relative to the pack origin (UTM east / north).
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AtlasScape") double MinEastingM = 0.0;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AtlasScape") double MinNorthingM = 0.0;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AtlasScape") double SizeM = 0.0;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AtlasScape") float MinAltitudeM = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AtlasScape") float MaxAltitudeM = 0.f;
+
+	UFUNCTION(BlueprintPure, Category = "AtlasScape") UProceduralMeshComponent* GetMesh() const { return Mesh; }
+
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void SetTileVisible(bool bVisible);
+
+	// Clutter class of each mesh section (one section per class present in the tile).
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AtlasScape") TArray<int32> SectionClasses;
+	// Shows / hides the part of the tile of one clutter class; Override = flat colour material (null: map texture).
+	void ApplyClutterLayer(int32 Code, bool bVisible, UMaterialInterface* Override);
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> MapMaterial;
+
+private:
+	UPROPERTY(VisibleAnywhere, Category = "AtlasScape") TObjectPtr<UProceduralMeshComponent> Mesh;
+};

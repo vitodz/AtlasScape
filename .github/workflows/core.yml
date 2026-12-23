@@ -1,0 +1,25 @@
+name: Core
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S Core -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release
+      - name: Unit tests (Linux)
+        if: runner.os == 'Linux'
+        run: ./build/atlasscape_tests
+      - name: Unit tests (Windows)
+        if: runner.os == 'Windows'
+        run: .\build\Release\atlasscape_tests.exe

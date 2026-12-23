@@ -1,0 +1,24 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "AtlasScape",
+	"Description": "Tile packs (terrain, map, grey-box buildings), WGS84/UTM georeference, radio sites, map camera and HUD.",
+	"Category": "AtlasScape",
+	"CreatedBy": "AtlasScape",
+	"EnabledByDefault": true,
+	"CanContainContent": true,
+	"Modules": [
+		{
+			"Name": "AtlasScapeRuntime",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "ProceduralMeshComponent",
+			"Enabled": true
+		}
+	]
+}

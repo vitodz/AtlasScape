@@ -1,0 +1,9 @@
+numpy
+pillow
+pyproj
+rasterio
+pyarrow
+shapely
+mapbox_earcut
+# Only for extract_osm_buildings.py:
+osmium

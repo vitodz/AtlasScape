@@ -1,0 +1,186 @@
+// AtlasScape Core - unit tests (no framework, run with ctest or directly)
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <string>
+
+#include "atlasscape/coverage.h"
+#include "atlasscape/image.h"
+
+using namespace atlasscape;
+
+static int g_failures = 0;
+static int g_checks = 0;
+
+#define CHECK_NEAR(actual, expected, tol)                                                                  \
+    do {                                                                                                   \
+        ++g_checks;                                                                                        \
+        const double a_ = (actual), e_ = (expected);                                                       \
+        if (!(std::fabs(a_ - e_) <= (tol))) {                                                              \
+            ++g_failures;                                                                                  \
+            std::printf("FAIL %s:%d  %s = %.6f, expected %.6f (tol %g)\n", __FILE__, __LINE__, #actual, a_, \
+                        e_, static_cast<double>(tol));                                                     \
+        }                                                                                                  \
+    } while (0)
+
+#define CHECK(cond)                                                                \
+    do {                                                                           \
+        ++g_checks;                                                                \
+        if (!(cond)) {                                                             \
+            ++g_failures;                                                          \
+            std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);            \
+        }                                                                          \
+    } while (0)
+
+static void testUtm() {
+    // On the central meridian of zone 31 (3 deg E) at the equator.
+    Utm u = latLonToUtm({0.0, 3.0});
+    CHECK(u.zone == 31);
+    CHECK_NEAR(u.easting, 500000.0, 0.01);
+    CHECK_NEAR(u.northing, 0.0, 0.01);
+    // 45 N on the central meridian: northing = k0 * meridian arc(45 deg) = 0.9996 * 4984944.378
+    u = latLonToUtm({45.0, 3.0});
+    CHECK_NEAR(u.northing, 0.9996 * 4984944.378, 0.05);
+    // Round trips across Algeria (zones 29..32).
+    const LatLon pts[] = {{36.7538, 3.0588}, {35.6971, -0.6308}, {22.785, 5.5228}, {27.6742, -8.1475}, {32.49, 9.6}};
+    for (const auto& p : pts) {
+        const Utm v = latLonToUtm(p);
+        const LatLon back = utmToLatLon(v);
+        CHECK_NEAR(back.lat, p.lat, 1e-7);
+        CHECK_NEAR(back.lon, p.lon, 1e-7);
+    }
+    CHECK(utmZoneForLon(-8.6) == 29);
+    CHECK(utmZoneForLon(11.9) == 32);
+    CHECK_NEAR(haversineM({36.0, 3.0}, {37.0, 3.0}), 111195.0, 5.0);
+}
+
+static void testPropagation() {
+    CHECK_NEAR(freeSpaceLossDb(1000.0, 900.0), 91.53, 0.01);
+    CHECK_NEAR(hataLossDb(1000.0, 900.0, 30.0, 1.5, HataEnvironment::Urban), 126.40, 0.02);
+    CHECK_NEAR(knifeEdgeLossDb(0.0), 6.03, 0.01);
+    CHECK_NEAR(knifeEdgeLossDb(-1.0), 0.0, 1e-9);
+
+    // SPM with automatic K1 equals Hata (flat ground, no diffraction / clutter).
+    LinkInput in;
+    in.freqMhz = 900;
+    in.txHeightAglM = 30;
+    in.rxHeightAglM = 1.5;
+    for (double d : {500.0, 2000.0, 8000.0}) {
+        in.distanceM = d;
+        CHECK_NEAR(pathLossDb(ModelKind::Spm, in), hataLossDb(d, 900, 30, 1.5, HataEnvironment::Urban), 1e-6);
+    }
+
+    // Flat profile: no diffraction. A ridge in the middle: positive loss.
+    TerrainProfile flat;
+    for (int i = 0; i <= 100; ++i) flat.points.push_back({i * 100.0, 0.0});
+    CHECK_NEAR(deygoutLossDb(flat, 30, 1.5, 1800, 1e9), 0.0, 1e-9);
+    TerrainProfile ridge = flat;
+    ridge.points[50].groundM = 150.0;
+    const double l = deygoutLossDb(ridge, 30, 1.5, 1800);
+    CHECK(l > 20.0 && l < 60.0);
+}
+
+static void testAntenna() {
+    const AntennaPattern a = AntennaPattern::makeDefault(17.0, 65.0, 10.0, 0.0);
+    CHECK_NEAR(a.attenuationDb(0, 0, 0), 0.0, 1e-9);
+    CHECK_NEAR(a.attenuationDb(32.5, 0, 0), 3.0, 0.05);
+    CHECK_NEAR(a.attenuationDb(-32.5, 0, 0), 3.0, 0.05);
+    CHECK_NEAR(a.attenuationDb(180, 0, 0), a.maxAttenuationDb(), 1e-9);
+    // 6 deg mechanical downtilt: maximum moves to 6 deg below the horizon.
+    CHECK_NEAR(a.attenuationDb(0, 6, 6), 0.0, 1e-9);
+    CHECK(a.attenuationDb(0, 0, 6) > 4.0);
+
+    // MSI file round trip.
+    {
+        std::ofstream f("test_antenna.msi");
+        f << "NAME TEST_ANT_1800\nFREQUENCY 1800\nGAIN 15.85 dBd\nTILT ELECTRICAL 4\nHORIZONTAL 360\n";
+        for (int i = 0; i < 360; ++i) f << i << " " << a.horizontal[i] << "\n";
+        f << "VERTICAL 360\n";
+        for (int i = 0; i < 360; ++i) f << i << " " << a.vertical[i] << "\n";
+    }
+    const AntennaPattern m = AntennaPattern::loadMsi("test_antenna.msi");
+    CHECK(m.name == "TEST_ANT_1800");
+    CHECK_NEAR(m.gainDbi, 18.0, 1e-9);
+    CHECK_NEAR(m.electricalTiltDeg, 4.0, 1e-9);
+    CHECK_NEAR(m.attenuationDb(32.5, 0, 0), 3.0, 0.05);
+}
+
+static void testRasterIo() {
+    GeoRef ref;
+    ref.kind = CrsKind::Geographic;
+    ref.ulx = 3.0;
+    ref.uly = 37.0;
+    ref.xdim = ref.ydim = 0.01;
+    Raster r(10, 8, ref);
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 10; ++x) r.at(x, y) = static_cast<float>(x * 10 + y);
+    r.setPixelType(Raster::PixelType::Int16);
+    r.saveBil("test_raster.bil");
+    const Raster b = Raster::loadBil("test_raster.hdr");
+    CHECK(b.cols() == 10 && b.rows() == 8);
+    CHECK(b.geoRef().kind == CrsKind::Geographic);
+    CHECK_NEAR(b.at(7, 5), 75.0, 1e-6);
+    // Bilinear sample halfway between pixel centres (2,3) and (3,3).
+    CHECK_NEAR(b.sampleBilinear({37.0 - 0.03, 3.025}), 25 + 3, 1e-3);
+    CHECK(std::isnan(b.sampleBilinear({10.0, 10.0})));
+}
+
+static void testCoverage() {
+    // Flat 0 m DEM around Algiers, two sectors on one site.
+    GeoRef ref;
+    ref.kind = CrsKind::Geographic;
+    ref.ulx = 2.9;
+    ref.uly = 36.9;
+    ref.xdim = ref.ydim = 0.002;
+    Raster dem(150, 150, ref, 0.0f);
+
+    Sector s1;
+    s1.site = "ALG_TEST";
+    s1.name = "ALG_TEST_1";
+    s1.position = {36.75, 3.05};
+    s1.azimuthDeg = 0;
+    s1.mechTiltDeg = 2;
+    Sector s2 = s1;
+    s2.name = "ALG_TEST_2";
+    s2.azimuthDeg = 180;
+
+    CoverageSettings cfg;
+    cfg.resolutionM = 100;
+    cfg.maxRadiusM = 5000;
+    AntennaLibrary lib;
+    const CoverageResult r = computeCoverage({s1, s2}, lib, &dem, nullptr, nullptr, cfg);
+    CHECK(r.bestRsrp.cols() >= 100 && r.bestRsrp.cols() <= 101);
+    CHECK(r.bestRsrp.rows() >= 100 && r.bestRsrp.rows() <= 101);
+
+    // North of the site -> sector 1 serves, south -> sector 2.
+    const Utm site = latLonToUtm(s1.position);
+    auto pix = [&](double dE, double dN, const Raster& ras) {
+        double x, y;
+        ras.toNative(utmToLatLon({site.easting + dE, site.northing + dN, site.zone, true}), x, y);
+        return ras.sampleNearestNative(x, y);
+    };
+    CHECK_NEAR(pix(0, 2000, r.bestServer), 0.0, 1e-9);
+    CHECK_NEAR(pix(0, -2000, r.bestServer), 1.0, 1e-9);
+    // RSRP decreases with distance along the boresight.
+    CHECK(pix(0, 1000, r.bestRsrp) > pix(0, 3000, r.bestRsrp));
+    // Outside the computation radius: no data.
+    CHECK(std::isnan(pix(4900, 4900, r.bestRsrp)));
+    // Two co-channel sectors: SINR is lower near the side lobes than on boresight.
+    CHECK(pix(0, 2000, r.sinr) > pix(2000, 0, r.sinr));
+
+    writeLegendPng("test_rsrp.png", r.bestRsrp, rsrpLegend());
+    std::ifstream png("test_rsrp.png", std::ios::binary);
+    char sig[4] = {};
+    png.read(sig, 4);
+    CHECK(sig[1] == 'P' && sig[2] == 'N' && sig[3] == 'G');
+}
+
+int main() {
+    testUtm();
+    testPropagation();
+    testAntenna();
+    testRasterIo();
+    testCoverage();
+    std::printf("%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

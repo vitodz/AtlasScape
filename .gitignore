@@ -1,0 +1,31 @@
+# Build outputs
+build/
+*.obj
+*.pdb
+__pycache__/
+
+# Local maps and results: may be licensed, confidential or large
+Data/
+dem_cache/
+
+# Unreal generated folders and per-machine settings
+Unreal/**/Binaries/
+Unreal/**/Intermediate/
+Unreal/**/Saved/
+Unreal/**/DerivedDataCache/
+Unreal/**/.vs/
+Unreal/**/.vscode/
+*.code-workspace
+*.sln
+.mcp.json
+DefaultEditorPerProjectUserSettings.ini
+
+# Files written by the unit tests
+test_antenna.msi
+test_raster.*
+test_rsrp.png
+
+# Local copies used by the web viewer
+viewer/pack/
+viewer/sites.csv
+viewer/assets.json

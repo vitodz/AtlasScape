@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AtlasScape — Alger 3D</title>
+<meta name="claude:search" content="Visionneuse 3D de planification radio : relief, fond de carte et bâtiments en boîtes grises d'une ville, navigables comme une carte classique. Sous la souris s'affichent latitude, longitude, altitude et occupation du sol ; des sites radio avec pylônes et antennes orientées sont cliquables. Ressemble à une vue 3D de type Google Earth ou Atoll.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e8f0f8);--sky:#4fb3e8;--acc:#ff7a1a;--panel:light-dark(#ffffffee,#0b1726ee);--line:light-dark(#10223a22,#e8f0f822)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow:hidden}
+header{position:absolute;inset:0 0 auto 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;background:var(--sky);color:#fff;z-index:3}
+header h1{font:600 22px/1.05 Outfit,Inter,sans-serif;margin:0}
+header p{margin:0;font-size:13px;opacity:.95}
+#view{position:absolute;inset:0}
+canvas{display:block}
+.card{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;z-index:2;backdrop-filter:blur(6px)}
+#hud{left:12px;bottom:12px;font-variant-numeric:tabular-nums;min-width:240px}
+#hud dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0}
+#hud dt{opacity:.7}#hud dd{margin:0;font-weight:600}
+#layers{right:12px;top:64px;width:230px}
+#layers h2,#info h2{font:600 15px/1.2 Outfit,Inter,sans-serif;margin:0 0 6px}
+label{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc)}
+input[type=range]{width:100%;accent-color:var(--acc)}
+button{font:600 14px Inter,sans-serif;min-height:40px;padding:0 14px;border-radius:8px;border:0;background:var(--acc);color:#fff;cursor:pointer;width:100%;margin-top:6px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+#info{right:12px;bottom:12px;width:300px;display:none}
+#info table{width:100%;border-collapse:collapse;font-size:13px}
+#info th,#info td{text-align:start;padding:3px 4px;border-bottom:1px solid var(--line)}
+#info .x{position:absolute;right:6px;top:4px;width:36px;min-height:36px;margin:0;background:none;color:var(--ink);font-size:20px}
+#attr{position:absolute;right:12px;bottom:4px;font-size:11px;opacity:.75;z-index:1;text-align:end;max-width:60%}
+#load{position:absolute;inset:0;display:grid;place-items:center;z-index:4;background:var(--bg)}
+#load div{width:min(420px,86vw)}
+#bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:8px}
+#bar i{display:block;height:100%;width:0;background:var(--acc)}
+.lbl{position:absolute;z-index:1;transform:translate(-50%,-130%);background:#10223a;color:#fff;font:600 12px Inter,sans-serif;padding:4px 8px;border:0;border-radius:4px;white-space:nowrap;cursor:pointer;width:auto;min-height:0;margin:0}
+.lbl.sel{background:var(--acc)}
+.note{font-size:12px;opacity:.75;margin:6px 0 0}
+@media(max-width:700px){#layers{top:auto;bottom:150px;width:200px}#info{left:12px;right:12px;width:auto;bottom:150px}#hud{min-width:0;right:12px}#attr{display:none}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="view"></div>
+<header><h1>AtlasScape · Alger</h1><p>Aperçu 3D hors ligne : relief, fond de carte, bâtiments et sites. Sites de démonstration fictifs.</p></header>
+<section id="layers" class="card">
+  <h2>Couches</h2>
+  <label><input type="checkbox" id="lyB" checked> Bâtiments (boîtes grises)</label>
+  <label><input type="checkbox" id="lyS" checked> Sites radio</label>
+  <label><input type="checkbox" id="lyL" checked> Noms des sites</label>
+  <label for="scale">Taille des pylônes : <b id="scaleV">×6</b></label>
+  <input type="range" id="scale" min="1" max="20" value="6">
+  <p class="note" id="siteN"></p>
+  <button id="home">Vue d'ensemble</button>
+  <p class="note">Glisser : déplacer · Clic droit : pivoter · Molette : zoom · Clic sur un site : détails</p>
+</section>
+<section id="hud" class="card" aria-live="polite">
+  <dl>
+    <dt>Latitude</dt><dd id="hLat">—</dd>
+    <dt>Longitude</dt><dd id="hLon">—</dd>
+    <dt>Altitude</dt><dd id="hAlt">—</dd>
+    <dt>Clutter</dt><dd id="hClu">—</dd>
+    <dt>UTM</dt><dd id="hUtm">—</dd>
+  </dl>
+</section>
+<section id="info" class="card"><button class="x" id="infoX" aria-label="Fermer">×</button><h2 id="infoT"></h2><div id="infoB"></div></section>
+<div id="attr">Relief : Copernicus DEM GLO-30 · Occupation du sol : ESA WorldCover 2021 (CC-BY 4.0) · Bâtiments : © OpenStreetMap contributors, Overture Maps Foundation (ODbL)</div>
+<div id="load"><div><b>Chargement de la carte 3D…</b><div id="bar"><i></i></div><p class="note" id="loadT">Préparation</p></div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {MapControls} from 'three/addons/controls/MapControls.js';
+{
+const $ = id => document.getElementById(id);
+const CLUTTER_FR = {10:'Arbres / forêt',20:'Broussailles',30:'Prairie',40:'Cultures',50:'Bâti',60:'Sol nu',70:'Neige',80:'Eau',90:'Zone humide',95:'Mangrove',100:'Mousses'};
+
+// ---------- WGS84 <-> UTM (same formulas as AtlasScape Core)
+const A=6378137, F=1/298.257223563, K0=0.9996, E2=F*(2-F), EP2=E2/(1-E2), D2R=Math.PI/180;
+const cm = z => (-183+6*z)*D2R;
+function arc(p){const e4=E2*E2,e6=e4*E2;return A*((1-E2/4-3*e4/64-5*e6/256)*p-(3*E2/8+3*e4/32+45*e6/1024)*Math.sin(2*p)+(15*e4/256+45*e6/1024)*Math.sin(4*p)-(35*e6/3072)*Math.sin(6*p));}
+function toUtm(lat,lon,zone){const p=lat*D2R,s=Math.sin(p),c=Math.cos(p),t=Math.tan(p),N=A/Math.sqrt(1-E2*s*s),T=t*t,C=EP2*c*c,a=c*(lon*D2R-cm(zone));
+  return [500000+K0*N*(a+(1-T+C)*a**3/6+(5-18*T+T*T+72*C-58*EP2)*a**5/120),
+          K0*(arc(p)+N*t*(a*a/2+(5-T+9*C+4*C*C)*a**4/24+(61-58*T+T*T+600*C-330*EP2)*a**6/720))];}
+function toLatLon(e,n,zone){const x=e-500000,e4=E2*E2,e6=e4*E2,mu=n/K0/(A*(1-E2/4-3*e4/64-5*e6/256)),e1=(1-Math.sqrt(1-E2))/(1+Math.sqrt(1-E2));
+  const p1=mu+(3*e1/2-27*e1**3/32)*Math.sin(2*mu)+(21*e1*e1/16-55*e1**4/32)*Math.sin(4*mu)+(151*e1**3/96)*Math.sin(6*mu)+(1097*e1**4/512)*Math.sin(8*mu);
+  const s=Math.sin(p1),c=Math.cos(p1),t=Math.tan(p1),C1=EP2*c*c,T1=t*t,N1=A/Math.sqrt(1-E2*s*s),R1=A*(1-E2)/(1-E2*s*s)**1.5,D=x/(N1*K0);
+  return [(p1-(N1*t/R1)*(D*D/2-(5+3*T1+10*C1-4*C1*C1-9*EP2)*D**4/24+(61+90*T1+298*C1+45*T1*T1-252*EP2-3*C1*C1)*D**6/720))/D2R,
+          cm(zone)/D2R+((D-(1+2*T1+C1)*D**3/6+(5-2*C1+28*T1-3*C1*C1+8*EP2+24*T1*T1)*D**5/120)/c)/D2R];}
+
+// ---------- scene
+const view=$('view');
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(view.clientWidth,view.clientHeight);
+view.appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0xcfe6f5);
+scene.fog=new THREE.Fog(0xcfe6f5,9000,22000);
+scene.add(new THREE.HemisphereLight(0xffffff,0x8a8f99,2.4));
+const sun=new THREE.DirectionalLight(0xffffff,1.6);sun.position.set(-1,2.2,1.2);scene.add(sun);
+const cam=new THREE.PerspectiveCamera(45,view.clientWidth/view.clientHeight,2,60000);
+const ctl=new MapControls(cam,renderer.domElement);
+ctl.maxPolarAngle=Math.PI*0.47;ctl.minDistance=40;ctl.maxDistance=20000;ctl.enableDamping=true;ctl.screenSpacePanning=false;
+addEventListener('resize',()=>{cam.aspect=view.clientWidth/view.clientHeight;cam.updateProjectionMatrix();renderer.setSize(view.clientWidth,view.clientHeight);});
+
+const terrain=new THREE.Group(), buildings=new THREE.Group(), sites=new THREE.Group();
+scene.add(terrain,buildings,sites);
+let geo, clu=null;
+
+// ---------- loading with real progress
+let recv=0, done=0, total=0;
+function progress(msg){ $('bar').firstElementChild.style.width=(total?100*done/total:0)+'%'; $('loadT').textContent=msg||`${done}/${total} fichiers · ${(recv/1048576).toFixed(1)} Mo reçus`; }
+async function fetchBuf(url){
+  const r=await fetch(url); if(!r.ok) throw new Error(url+' : '+r.status);
+  const rd=r.body.getReader(), parts=[]; let n=0;
+  for(;;){const {done:d,value}=await rd.read(); if(d)break; parts.push(value); n+=value.length; recv+=value.length; progress();}
+  const out=new Uint8Array(n); let o=0; for(const p of parts){out.set(p,o);o+=p.length;}
+  done++; progress(); return out.buffer;
+}
+const loader=new GLTFLoader();
+const parse=buf=>new Promise((ok,ko)=>loader.parse(buf,'',g=>ok(g.scene),ko));
+
+function siteMesh(s){
+  const g=new THREE.Group();
+  const mast=new THREE.Mesh(new THREE.CylinderGeometry(0.35,0.6,s.h,8),new THREE.MeshStandardMaterial({color:0x10223a}));
+  mast.position.y=s.h/2; g.add(mast);
+  const pm=new THREE.MeshStandardMaterial({color:0xff7a1a});
+  for(const c of s.cells){
+    const arm=new THREE.Group(); arm.rotation.y=-c.az*D2R; arm.position.y=s.h-1.2;
+    const p=new THREE.Mesh(new THREE.BoxGeometry(0.4,2.4,0.2),pm);
+    p.position.set(0,0,-1.1); p.rotation.x=-(c.mt+c.et)*D2R; arm.add(p);
+    // beam hint: a thin translucent wedge showing the azimuth
+    const beam=new THREE.Mesh(new THREE.ConeGeometry(2.2,14,3,1,true),new THREE.MeshBasicMaterial({color:0xff7a1a,transparent:true,opacity:.25,side:THREE.DoubleSide,depthWrite:false}));
+    beam.rotation.x=-Math.PI/2; beam.position.set(0,0,-8.2); arm.add(beam);
+    g.add(arm);
+  }
+  g.userData=s; return g;
+}
+
+const labels=[];
+async function start(){
+  geo=await (await fetch('pack/georef.json')).json();
+  // Optional index of hosted copies (published page); locally files come from pack/.
+  let hosted={};
+  try{ const r=await fetch('assets.json'); if(r.ok) hosted=await r.json(); }catch(e){}
+  const url=f=>hosted[f]||('pack/'+f);
+  const zone=geo.projection.zone, e0=geo.projection.origin_easting, n0=geo.projection.origin_northing;
+  const files=[]; for(const t of geo.tiles){ files.push(['t',t.terrain]); if(t.buildings) files.push(['b',t.buildings]); }
+  total=files.length+(geo.clutter?1:0)+1;
+  // sites
+  let csv='';
+  try{ const r=await fetch('sites.csv'); if(r.ok) csv=await r.text(); }catch(e){}
+  done++; progress();
+  if(geo.clutter){
+    const blob=new Blob([await fetchBuf(url(geo.clutter.file))]);
+    const bmp=await createImageBitmap(blob,{colorSpaceConversion:'none',premultiplyAlpha:'none'});
+    const cv=new OffscreenCanvas(bmp.width,bmp.height), cx=cv.getContext('2d'); cx.drawImage(bmp,0,0);
+    const d=cx.getImageData(0,0,bmp.width,bmp.height).data; clu=new Uint8Array(bmp.width*bmp.height);
+    for(let i=0;i<clu.length;i++) clu[i]=d[i*4];
+  }
+  // terrain first (needed to set the sites on the ground), then buildings, 4 at a time
+  const queue=files.slice().sort((a,b)=>a[0]===b[0]?0:a[0]==='t'?-1:1);
+  async function worker(){ while(queue.length){ const [k,f]=queue.shift(); const s=await parse(await fetchBuf(url(f)));
+    s.traverse(o=>{ if(o.isMesh){ o.material.roughness=1; o.material.metalness=0; if(k==='b'){o.material.color.set(0xd7d9de);} }});
+    (k==='t'?terrain:buildings).add(s); } }
+  await Promise.all([worker(),worker(),worker(),worker()]);
+
+  // sites from CSV, placed on the terrain
+  const rows=csv.split(/\r?\n/).filter(l=>l&&!l.startsWith('#')).map(l=>l.split(/[;,]/).map(x=>x.trim()));
+  const hd=(rows.shift()||[]).map(h=>h.toLowerCase()), col=n=>hd.indexOf(n);
+  const bySite=new Map();
+  for(const r of rows){ const id=r[col('site')]; if(!id)continue;
+    const s=bySite.get(id)||{id,lat:+r[col('lat')],lon:+r[col('lon')],h:+r[col('height_m')]||30,cells:[]};
+    s.cells.push({name:r[col('sector')],az:+r[col('azimuth_deg')]||0,mt:+r[col('mech_tilt_deg')]||0,et:+r[col('elec_tilt_deg')]||0,f:r[col('freq_mhz')],p:r[col('pilot_power_dbm')],ant:r[col('antenna')]});
+    bySite.set(id,s); }
+  const ray=new THREE.Raycaster(); let outside=0;
+  for(const s of bySite.values()){
+    const [e,n]=toUtm(s.lat,s.lon,zone); s.x=e-e0; s.z=-(n-n0);
+    ray.set(new THREE.Vector3(s.x,5000,s.z),new THREE.Vector3(0,-1,0));
+    const hit=ray.intersectObject(terrain,true)[0];
+    if(!hit){ outside++; continue; }  // site outside the loaded map area
+    s.ground=hit.point.y;
+    const m=siteMesh(s); m.position.set(s.x,s.ground,s.z); sites.add(m);
+    const el=document.createElement('button'); el.className='lbl'; el.textContent=s.id; el.addEventListener('click',()=>showSite(m)); view.appendChild(el); labels.push([el,m]);
+  }
+  $('siteN').textContent=`${sites.children.length} site(s) sur la carte`+(outside?`, ${outside} hors zone`:'');
+  applyScale(); home(); $('load').remove();
+}
+
+function applyScale(){ const k=+$('scale').value; $('scaleV').textContent='×'+k; for(const m of sites.children) m.scale.setScalar(k); }
+function home(){ cam.position.set(-3200,4200,5200); ctl.target.set(0,geo.origin_wgs84.alt_m,-600); ctl.update(); }
+
+// ---------- HUD under the mouse
+const ray=new THREE.Raycaster(), ndc=new THREE.Vector2(); let pending=null;
+renderer.domElement.addEventListener('pointermove',e=>{pending=e;});
+function updateHud(){
+  if(!pending||!geo) return; const e=pending; pending=null;
+  const r=renderer.domElement.getBoundingClientRect();
+  ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1); ray.setFromCamera(ndc,cam);
+  const hit=ray.intersectObject(terrain,true)[0];
+  if(!hit){ for(const k of ['hLat','hLon','hAlt','hClu','hUtm']) $(k).textContent='—'; return; }
+  const E=geo.projection.origin_easting+hit.point.x, N=geo.projection.origin_northing-hit.point.z;
+  const [lat,lon]=toLatLon(E,N,geo.projection.zone);
+  $('hLat').textContent=lat.toFixed(6)+'°'; $('hLon').textContent=lon.toFixed(6)+'°';
+  $('hAlt').textContent=hit.point.y.toFixed(1)+' m';
+  $('hUtm').textContent=`${geo.projection.zone}N ${E.toFixed(0)} E · ${N.toFixed(0)} N`;
+  let c='—';
+  if(clu){ const g=geo.clutter, ci=Math.floor((hit.point.x-g.min_e)/g.res_m), ri=Math.floor((g.min_n+g.rows*g.res_m-(-hit.point.z))/g.res_m);
+    if(ci>=0&&ri>=0&&ci<g.cols&&ri<g.rows){ const v=clu[ri*g.cols+ci]; c=(CLUTTER_FR[v]||g.classes[v]||'?')+' ('+v+')'; } }
+  $('hClu').textContent=c;
+}
+
+// ---------- click a site -> details
+let selected=null;
+renderer.domElement.addEventListener('click',e=>{
+  const r=renderer.domElement.getBoundingClientRect();
+  ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1); ray.setFromCamera(ndc,cam);
+  const hit=sites.visible&&ray.intersectObject(sites,true)[0]; if(!hit) return;
+  let o=hit.object; while(o.parent!==sites) o=o.parent; showSite(o);
+});
+function showSite(m){
+  const s=m.userData; selected=m;
+  $('infoT').textContent=s.id;
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+  $('infoB').innerHTML=`<p class="note">${s.lat.toFixed(5)}°, ${s.lon.toFixed(5)}° · sol ${s.ground.toFixed(0)} m · mât ${esc(s.h)} m</p>
+   <table><tr><th>Secteur</th><th>Azimut</th><th>Tilt</th><th>MHz</th></tr>${s.cells.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.az)}°</td><td>${esc(c.mt)}+${esc(c.et)}°</td><td>${esc(c.f)}</td></tr>`).join('')}</table>`;
+  $('info').style.display='block';
+  ctl.target.set(m.position.x,m.position.y,m.position.z); ctl.update();
+}
+$('infoX').addEventListener('click',()=>{ $('info').style.display='none'; selected=null; });
+$('lyB').addEventListener('change',e=>buildings.visible=e.target.checked);
+$('lyS').addEventListener('change',e=>sites.visible=e.target.checked);
+$('lyL').addEventListener('change',()=>{});
+$('scale').addEventListener('input',applyScale);
+$('home').addEventListener('click',home);
+
+// ---------- render loop
+const v3=new THREE.Vector3();
+function frame(){
+  requestAnimationFrame(frame); ctl.update(); updateHud(); renderer.render(scene,cam);
+  const show=$('lyL').checked&&sites.visible, w=view.clientWidth, h=view.clientHeight;
+  for(const [el,m] of labels){ v3.copy(m.position); v3.y+=m.userData.h*m.scale.y; v3.project(cam);
+    const vis=show&&v3.z<1&&Math.abs(v3.x)<1.1&&Math.abs(v3.y)<1.1;
+    el.style.display=vis?'block':'none'; if(vis){ el.style.left=((v3.x+1)/2*w)+'px'; el.style.top=((1-v3.y)/2*h)+'px'; el.classList.toggle('sel',m===selected);} }
+}
+start().then(()=>{ window.atlasReady=true; }).catch(err=>{ $('loadT').textContent='Erreur : '+err.message; console.error(err); });
+frame();
+}
+</script>
+</body>
+</html>
