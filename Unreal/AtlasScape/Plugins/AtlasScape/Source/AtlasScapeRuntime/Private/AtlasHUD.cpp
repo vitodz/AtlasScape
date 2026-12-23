@@ -33,6 +33,42 @@ void AAtlasHUD::DrawPanel(float X, float Y, const TArray<FString>& Lines, const 
 	}
 }
 
+void AAtlasHUD::DrawCoverageLegend(float X, float Y, const FAtlasCoverageLayer& Layer)
+{
+	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
+	if (!Font) { return; }
+	const TArray<const FAtlasCoverageEntry*> Entries = Layer.LegendEntries();
+	const int32 MaxLines = 16;
+	const int32 Shown = FMath::Min(Entries.Num(), MaxLines);
+	const FString Note = TEXT("Modele non calibre");
+	const FString More = FString::Printf(TEXT("... et %d autres"), Entries.Num() - Shown);
+	float W = 0, LineH = 0;
+	auto Measure = [&](const FString& Text, float Indent)
+	{
+		float Lw = 0, Lh = 0;
+		GetTextSize(Text, Lw, Lh, Font, TextScale);
+		W = FMath::Max(W, Lw + Indent);
+		LineH = FMath::Max(LineH, Lh);
+	};
+	Measure(Layer.Label, 0);
+	Measure(Note, 0);
+	Measure(More, 0);
+	const float Pad = 8.f, Swatch = LineH + 6.f;
+	for (int32 i = 0; i < Shown; ++i) { Measure(Entries[i]->Label, Swatch); }
+	const int32 Lines = Shown + 2 + (Entries.Num() > Shown ? 1 : 0);
+	DrawRect(FLinearColor(0.02f, 0.05f, 0.1f, 0.75f), X, Y, W + 2 * Pad, Lines * LineH + 2 * Pad);
+	float Ly = Y + Pad;
+	DrawText(Layer.Label, FLinearColor::White, X + Pad, Ly, Font, TextScale);
+	for (int32 i = 0; i < Shown; ++i)
+	{
+		Ly += LineH;
+		DrawRect(FLinearColor::FromSRGBColor(Entries[i]->Color), X + Pad, Ly + 1, LineH, LineH - 2);
+		DrawText(Entries[i]->Label, FLinearColor::White, X + Pad + Swatch, Ly, Font, TextScale);
+	}
+	if (Entries.Num() > Shown) { Ly += LineH; DrawText(More, FLinearColor::White, X + Pad, Ly, Font, TextScale); }
+	DrawText(Note, FLinearColor(1, 1, 1, 0.7f), X + Pad, Ly + LineH, Font, TextScale);
+}
+
 void AAtlasHUD::DrawHUD()
 {
 	Super::DrawHUD();
@@ -47,6 +83,8 @@ void AAtlasHUD::DrawHUD()
 	else if (!Pack->IsLoaded()) { Top.Add(FString::Printf(TEXT("%s  (%.0f %%)"), *Pack->GetStatus(), Pack->GetLoadProgress() * 100.f)); }
 	else { Top.Add(Pack->GetStatus()); }
 	DrawPanel(12, 12, Top, Dark);
+	const FAtlasCoverageLayer* Coverage = Pack ? Pack->GetActiveCoverage() : nullptr;
+	if (Coverage) { DrawCoverageLegend(12, 72 * TextScale, *Coverage); }
 
 	// Under the mouse
 	TArray<FString> Hover;
@@ -58,6 +96,7 @@ void AAtlasHUD::DrawHUD()
 		Hover.Add(FString::Printf(TEXT("Clutter    %s (%d)"), *Pack->ClutterName(PC->HoverClutter), PC->HoverClutter));
 		Hover.Add(FString::Printf(TEXT("UTM %d%s   %.0f E  %.0f N"), Pack->UtmZone, Pack->bUtmNorth ? TEXT("N") : TEXT("S"),
 			PC->HoverEasting, PC->HoverNorthing));
+		if (Coverage) { Hover.Add(FString::Printf(TEXT("%s   %s"), *Coverage->Label, *PC->HoverCoverage)); }
 	}
 	else
 	{
@@ -162,6 +201,7 @@ void AAtlasHUD::DrawHUD()
 
 	// Help and attribution
 	TArray<FString> Help = {TEXT("Clic gauche + glisser : deplacer   Clic droit + glisser : pivoter   Molette : zoom   Clic sur un site : details   Origine : vue d'ensemble")};
+	if (Pack && Pack->HasCoverage()) { Help.Add(TEXT("C : couche de couverture suivante   B : afficher ou masquer les batiments")); }
 	if (Pack && !Pack->GetAttribution().IsEmpty()) { Help.Add(Pack->GetAttribution()); }
 	DrawPanel(-12, 12, Help, FLinearColor(0.02f, 0.05f, 0.1f, 0.55f));
 }

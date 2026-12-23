@@ -50,6 +50,17 @@ python scripts/preview_coverage.py --results Data/results/alger_demo --dem Data/
 
 The elevation data is downloaded once; the calculation then runs offline.
 
+## Drape the coverage on the 3D map
+
+The bundled Algiers map already includes the demo coverage. To use your own results:
+
+```bash
+python scripts/build_coverage_layers.py --results Data/results/alger_demo --pack Unreal/AtlasScape/Content/TilePack/alger
+```
+
+It adds RSRP, SINR and best server layers to the map. Both 3D viewers show them with
+a legend and the value under the mouse.
+
 ## View the map in 3D
 
 **In a browser:** copy the bundled map next to the viewer, then serve the folder.
@@ -63,22 +74,21 @@ python -m http.server 8000 --directory viewer
 Open <http://localhost:8000>. The page loads three.js from a CDN, so the viewer needs internet access.
 
 **In Unreal Engine 5.9:** open `Unreal/AtlasScape/AtlasScape.uproject`, let Unreal
-compile the modules, then press Play. See the [guide in French](docs/unreal.fr.md).
+compile the modules, then press Play. Press **C** to change the coverage layer and
+**B** to show or hide buildings. See the [guide in French](docs/unreal.fr.md).
 
 ## Known limits
 
 - The model needs calibration with drive-test measurements.
 - Copernicus GLO-30 is a surface model: it includes buildings and trees, so
   diffraction can be counted twice in cities.
-- Coverage is not yet draped on the terrain in Unreal.
 - The bundled map has no roads or landmarks. The scripts to add them are in `scripts/`.
 
 ## Roadmap
 
-1. Show RSRP, best server and SINR on the 3D terrain
-2. Calibrate SPM with measurements
-3. Read GeoTIFF directly in the engine
-4. Add more cities
+1. Calibrate SPM with measurements
+2. Read GeoTIFF directly in the engine
+3. Add more cities
 
 ## Contributing
 

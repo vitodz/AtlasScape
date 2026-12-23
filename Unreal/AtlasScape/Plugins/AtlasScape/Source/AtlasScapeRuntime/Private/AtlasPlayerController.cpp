@@ -160,6 +160,12 @@ void AAtlasPlayerController::PlayerTick(float DeltaTime)
 	if (IsInputKeyDown(EKeys::Q)) { P->Orbit(-60.f * DeltaTime, 0); }
 	if (IsInputKeyDown(EKeys::E)) { P->Orbit(60.f * DeltaTime, 0); }
 	if (WasInputKeyJustPressed(EKeys::Home)) { GoHome(); }
+	if (Pack && WasInputKeyJustPressed(EKeys::C)) { Pack->CycleCoverageLayer(); }
+	if (Pack && WasInputKeyJustPressed(EKeys::B))
+	{
+		Pack->SetBuildingsVisible(!Pack->AreBuildingsVisible());
+		if (!Pack->AreBuildingsVisible()) { SelectBuilding(nullptr, INDEX_NONE); }
+	}
 
 	// Keep the orbit target on the ground.
 	if (Pack)
@@ -185,5 +191,6 @@ void AAtlasPlayerController::UpdateHover()
 	Pack->WorldToGeo(Hit, HoverLatitude, HoverLongitude, HoverAltitudeM);
 	Pack->WorldToUtm(Hit, HoverEasting, HoverNorthing);
 	HoverClutter = Pack->ClutterAt(Hit);
+	HoverCoverage = Pack->CoverageTextAt(Hit);
 	bHoverValid = true;
 }

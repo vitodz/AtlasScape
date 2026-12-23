@@ -1,6 +1,6 @@
 // AtlasScape - mouse/keyboard map controls, terrain picking and site selection.
 //   Left drag: pan | Right drag: rotate | Wheel: zoom | Click a site: details
-//   W/A/S/D or arrows: pan | Q/E: rotate | Home: overview
+//   W/A/S/D or arrows: pan | Q/E: rotate | Home: overview | C: next coverage layer | B: buildings on / off
 #pragma once
 
 #include "CoreMinimal.h"
@@ -28,6 +28,7 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") double HoverAltitudeM = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") double HoverEasting = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") double HoverNorthing = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") FString HoverCoverage;
 	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") int32 HoverClutter = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") TObjectPtr<AAtlasSite> SelectedSite;

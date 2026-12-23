@@ -51,6 +51,8 @@ Cliquer sur **Play**. On doit voir :
 | W / A / S / D ou flèches | Déplacer |
 | Q / E | Tourner |
 | Touche Origine (Home) | Vue d'ensemble |
+| C | Couche de couverture suivante (RSRP, SINR, meilleur serveur, aucune) |
+| B | Afficher ou masquer les bâtiments |
 
 ## 5. Exporter pour le navigateur (Web 5.9)
 
@@ -77,6 +79,8 @@ Pour régler la carte, la poser soi-même dans le niveau : **Place Actors**, che
 |---|---|
 | `PackDirectory` | Dossier du tile pack sous `Content` (par défaut `TilePack/alger`) |
 | `SitesFile` | Fichier CSV des sites, dans ce dossier |
+| `CoverageLayer` | Couverture affichée : `rsrp`, `sinr`, `best_server`, ou vide |
+| `CoverageOpacity` | Opacité de la couverture, de 0 à 1 |
 | `bLoadBuildings`, `bLoadSites` | Activer ou masquer les couches |
 | `SiteClass` | Une **Blueprint enfant d'AtlasSite** pour donner vos propres modèles 3D aux sites |
 | `SiteVisualScale` | Grossissement des pylônes (×6 par défaut, sinon ils sont invisibles de loin) |

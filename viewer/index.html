@@ -40,6 +40,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sky);outline-of
 #bar i{display:block;height:100%;width:0;background:var(--acc)}
 .lbl{position:absolute;z-index:1;transform:translate(-50%,-130%);background:#10223a;color:#fff;font:600 12px Inter,sans-serif;padding:4px 8px;border:0;border-radius:4px;white-space:nowrap;cursor:pointer;width:auto;min-height:0;margin:0}
 .lbl.sel{background:var(--acc)}
+select{font:inherit;width:100%;min-height:36px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 8px}
+select:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+#legend{list-style:none;margin:6px 0 0;padding:0;max-height:180px;overflow:auto;font-size:12px}
+#legend li{display:flex;align-items:center;gap:8px;padding:1px 0}
+#legend i{width:16px;height:12px;border-radius:2px;flex:none}
 .note{font-size:12px;opacity:.75;margin:6px 0 0}
 @media(max-width:700px){#layers{top:auto;bottom:150px;width:200px}#info{left:12px;right:12px;width:auto;bottom:150px}#hud{min-width:0;right:12px}#attr{display:none}}
 </style>
@@ -47,9 +52,19 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sky);outline-of
 </head>
 <body>
 <div id="view"></div>
-<header><h1>AtlasScape · Alger</h1><p>Aperçu 3D hors ligne : relief, fond de carte, bâtiments et sites. Sites de démonstration fictifs.</p></header>
+<header><h1>AtlasScape · Alger</h1><p>Aperçu 3D hors ligne : relief, bâtiments, sites et couverture radio. Sites de démonstration fictifs.</p></header>
 <section id="layers" class="card">
   <h2>Couches</h2>
+  <div id="covBox" hidden>
+    <label for="cov">Couverture radio</label>
+    <select id="cov"><option value="">Aucune</option></select>
+    <div id="covOpt">
+      <label for="covO">Opacité : <b id="covOV">70 %</b></label>
+      <input type="range" id="covO" min="10" max="100" value="70">
+      <ul id="legend"></ul>
+      <p class="note">Modèle non calibré, sites fictifs</p>
+    </div>
+  </div>
   <label><input type="checkbox" id="lyB" checked> Bâtiments (boîtes grises)</label>
   <label><input type="checkbox" id="lyS" checked> Sites radio</label>
   <label><input type="checkbox" id="lyL" checked> Noms des sites</label>
@@ -66,6 +81,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sky);outline-of
     <dt>Altitude</dt><dd id="hAlt">—</dd>
     <dt>Clutter</dt><dd id="hClu">—</dd>
     <dt>UTM</dt><dd id="hUtm">—</dd>
+    <dt class="cov" hidden id="hCovT"></dt><dd class="cov" hidden id="hCov">—</dd>
   </dl>
 </section>
 <section id="info" class="card"><button class="x" id="infoX" aria-label="Fermer">×</button><h2 id="infoT"></h2><div id="infoB"></div></section>
@@ -143,6 +159,60 @@ function siteMesh(s){
   g.userData=s; return g;
 }
 
+// ---------- radio coverage, draped on the terrain and the buildings
+// One 8-bit image per layer (scripts/build_coverage_layers.py): code 0 = no service.
+let cov=null;            // coverage.json + decoded codes
+let covLayer=null;       // layer shown, or null
+const covU={covMap:{value:null},covBox:{value:new THREE.Vector4(0,0,1,1)},covMix:{value:0}};
+function drape(material){
+  material.onBeforeCompile=sh=>{
+    Object.assign(sh.uniforms,covU);
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vCovPos;')
+      .replace('#include <project_vertex>','#include <project_vertex>\nvCovPos=(modelMatrix*vec4(transformed,1.0)).xz;');
+    // covBox = west edge, north edge (scene z), width, height
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vCovPos;uniform sampler2D covMap;uniform vec4 covBox;uniform float covMix;')
+      .replace('#include <color_fragment>',`#include <color_fragment>
+        vec2 covUv=(vCovPos-covBox.xy)/covBox.zw;
+        if(covMix>0.0&&covUv.x>=0.0&&covUv.y>=0.0&&covUv.x<1.0&&covUv.y<1.0){vec4 c=texture2D(covMap,covUv);diffuseColor.rgb=mix(diffuseColor.rgb,c.rgb,c.a*covMix);}`);
+  };
+}
+async function grayPixels(buf){
+  const bmp=await createImageBitmap(new Blob([buf]),{colorSpaceConversion:'none',premultiplyAlpha:'none'});
+  const cv=new OffscreenCanvas(bmp.width,bmp.height), cx=cv.getContext('2d'); cx.drawImage(bmp,0,0);
+  const d=cx.getImageData(0,0,bmp.width,bmp.height).data, out=new Uint8Array(bmp.width*bmp.height);
+  for(let i=0;i<out.length;i++) out[i]=d[i*4];
+  return out;
+}
+const covValue=(l,code)=>l.offset+code*l.scale;
+function covEntry(l,code){ // legend entry of a code
+  if(!code) return null;
+  return l.sectors?l.sectors[code-1]:l.legend.find(e=>covValue(l,code)>=e.min);
+}
+function covTexture(l){
+  if(l.tex) return l.tex;
+  const g=cov.grid, lut=Array.from({length:256},(_,c)=>covEntry(l,c)?.color), px=new Uint8Array(g.cols*g.rows*4);
+  for(let i=0;i<l.codes.length;i++){ const c=lut[l.codes[i]]; if(c){px[i*4]=c[0];px[i*4+1]=c[1];px[i*4+2]=c[2];px[i*4+3]=255;} }
+  const t=new THREE.DataTexture(px,g.cols,g.rows,THREE.RGBAFormat); t.colorSpace=THREE.SRGBColorSpace;
+  t.needsUpdate=true; return l.tex=t;   // row 0 = north, like covUv.y=0
+}
+function showCoverage(id){
+  covLayer=cov?.layers.find(l=>l.id===id)||null;
+  $('covOpt').hidden=!covLayer; for(const k of ['hCovT','hCov']) $(k).hidden=!covLayer;
+  covU.covMix.value=covLayer?$('covO').value/100:0; $('covOV').textContent=$('covO').value+' %';
+  if(!covLayer) return;
+  covU.covMap.value=covTexture(covLayer); $('hCovT').textContent=covLayer.id==='best_server'?'Serveur':covLayer.id.toUpperCase(); $('hCov').textContent='—';
+  let items=covLayer.legend;
+  if(covLayer.sectors){ const seen=new Set(covLayer.codes); items=covLayer.sectors.filter((s,i)=>seen.has(i+1)); }
+  $('legend').replaceChildren(...items.map(e=>{ const li=document.createElement('li'), i=document.createElement('i');
+    i.style.background=`rgb(${e.color.join()})`; li.append(i,e.label||e.name); return li; }));
+}
+function coverageAt(x,z){
+  const g=cov.grid, c=Math.floor((x-g.min_e)/g.res_m), r=Math.floor((g.min_n+g.rows*g.res_m+z)/g.res_m);
+  if(c<0||r<0||c>=g.cols||r>=g.rows) return '—';
+  const code=covLayer.codes[r*g.cols+c]; if(!code) return 'Pas de service';
+  return covLayer.sectors?covLayer.sectors[code-1].name:covValue(covLayer,code).toFixed(1)+' '+covLayer.unit;
+}
+
 const labels=[];
 async function start(){
   geo=await (await fetch('pack/georef.json')).json();
@@ -152,22 +222,27 @@ async function start(){
   const url=f=>hosted[f]||('pack/'+f);
   const zone=geo.projection.zone, e0=geo.projection.origin_easting, n0=geo.projection.origin_northing;
   const files=[]; for(const t of geo.tiles){ files.push(['t',t.terrain]); if(t.buildings) files.push(['b',t.buildings]); }
-  total=files.length+(geo.clutter?1:0)+1;
+  total=files.length+(geo.clutter?1:0)+1; // coverage layers are added when their index is read
   // sites
   let csv='';
   try{ const r=await fetch('sites.csv'); if(r.ok) csv=await r.text(); }catch(e){}
   done++; progress();
   if(geo.clutter){
-    const blob=new Blob([await fetchBuf(url(geo.clutter.file))]);
-    const bmp=await createImageBitmap(blob,{colorSpaceConversion:'none',premultiplyAlpha:'none'});
-    const cv=new OffscreenCanvas(bmp.width,bmp.height), cx=cv.getContext('2d'); cx.drawImage(bmp,0,0);
-    const d=cx.getImageData(0,0,bmp.width,bmp.height).data; clu=new Uint8Array(bmp.width*bmp.height);
-    for(let i=0;i<clu.length;i++) clu[i]=d[i*4];
+    clu=await grayPixels(await fetchBuf(url(geo.clutter.file)));
+  }
+  if(geo.coverage){
+    try{
+      cov=await (await fetch(url(geo.coverage))).json();
+      total+=cov.layers.length;
+      for(const l of cov.layers){ l.codes=await grayPixels(await fetchBuf(url(l.file))); $('cov').add(new Option(l.label,l.id)); }
+      const g=cov.grid; covU.covBox.value.set(g.min_e,-(g.min_n+g.rows*g.res_m),g.cols*g.res_m,g.rows*g.res_m);
+      $('covBox').hidden=false; $('cov').value=cov.layers[0].id; showCoverage($('cov').value);
+    }catch(e){ console.warn('Couverture ignorée :',e); cov=null; showCoverage(''); }
   }
   // terrain first (needed to set the sites on the ground), then buildings, 4 at a time
   const queue=files.slice().sort((a,b)=>a[0]===b[0]?0:a[0]==='t'?-1:1);
   async function worker(){ while(queue.length){ const [k,f]=queue.shift(); const s=await parse(await fetchBuf(url(f)));
-    s.traverse(o=>{ if(o.isMesh){ o.material.roughness=1; o.material.metalness=0; if(k==='b'){o.material.color.set(0xd7d9de);} }});
+    s.traverse(o=>{ if(o.isMesh){ o.material.roughness=1; o.material.metalness=0; if(k==='b'){o.material.color.set(0xd7d9de);} drape(o.material); }});
     (k==='t'?terrain:buildings).add(s); } }
   await Promise.all([worker(),worker(),worker(),worker()]);
 
@@ -204,7 +279,7 @@ function updateHud(){
   const r=renderer.domElement.getBoundingClientRect();
   ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1); ray.setFromCamera(ndc,cam);
   const hit=ray.intersectObject(terrain,true)[0];
-  if(!hit){ for(const k of ['hLat','hLon','hAlt','hClu','hUtm']) $(k).textContent='—'; return; }
+  if(!hit){ for(const k of ['hLat','hLon','hAlt','hClu','hUtm','hCov']) $(k).textContent='—'; return; }
   const E=geo.projection.origin_easting+hit.point.x, N=geo.projection.origin_northing-hit.point.z;
   const [lat,lon]=toLatLon(E,N,geo.projection.zone);
   $('hLat').textContent=lat.toFixed(6)+'°'; $('hLon').textContent=lon.toFixed(6)+'°';
@@ -214,6 +289,7 @@ function updateHud(){
   if(clu){ const g=geo.clutter, ci=Math.floor((hit.point.x-g.min_e)/g.res_m), ri=Math.floor((g.min_n+g.rows*g.res_m-(-hit.point.z))/g.res_m);
     if(ci>=0&&ri>=0&&ci<g.cols&&ri<g.rows){ const v=clu[ri*g.cols+ci]; c=(CLUTTER_FR[v]||g.classes[v]||'?')+' ('+v+')'; } }
   $('hClu').textContent=c;
+  if(covLayer) $('hCov').textContent=coverageAt(hit.point.x,hit.point.z);
 }
 
 // ---------- click a site -> details
@@ -238,6 +314,8 @@ $('lyB').addEventListener('change',e=>buildings.visible=e.target.checked);
 $('lyS').addEventListener('change',e=>sites.visible=e.target.checked);
 $('lyL').addEventListener('change',()=>{});
 $('scale').addEventListener('input',applyScale);
+$('cov').addEventListener('change',e=>showCoverage(e.target.value));
+$('covO').addEventListener('input',()=>showCoverage($('cov').value));
 $('home').addEventListener('click',home);
 
 // ---------- render loop

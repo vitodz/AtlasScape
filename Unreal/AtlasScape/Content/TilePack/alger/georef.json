@@ -251,5 +251,6 @@
     "Copernicus DEM GLO-30 (ESA/Airbus)",
     "ESA WorldCover 2021 v200 (CC-BY 4.0)",
     "OpenStreetMap contributors, Overture Maps Foundation (ODbL 1.0)"
-  ]
+  ],
+  "coverage": "coverage/coverage.json"
 }

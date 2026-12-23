@@ -8,6 +8,7 @@
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
 #include "GameFramework/Actor.h"
+#include "AtlasCoverage.h"
 #include "AtlasLandmark.h"
 #include "AtlasTilePack.generated.h"
 
@@ -85,6 +86,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Clutter") void ApplyClutterLayers();
 	// Every class shown with the map texture again.
 	UFUNCTION(CallInEditor, Category = "AtlasScape|Clutter") void ResetClutterLayers();
+
+	// Radio coverage draped on the ground (coverage/ folder of the pack): "rsrp", "sinr", "best_server"; empty = off.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape|Coverage") FString CoverageLayer = TEXT("rsrp");
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape|Coverage", meta = (ClampMin = "0", ClampMax = "1")) float CoverageOpacity = 0.7f;
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") void SetCoverageLayer(const FString& Id);
+	// Next layer of the pack, then off.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") void CycleCoverageLayer();
+	// Value of the layer shown under a world position, as text ("-93.5 dBm", a sector name...). Empty if no layer is shown.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") FString CoverageTextAt(const FVector& World) const;
+	// Layer shown now, or nullptr.
+	const FAtlasCoverageLayer* GetActiveCoverage() const { return Coverage.Find(CoverageLayer); }
+	bool HasCoverage() const { return Coverage.Layers.Num() > 0; }
+
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void SetBuildingsVisible(bool bVisible);
+	UFUNCTION(BlueprintPure, Category = "AtlasScape") bool AreBuildingsVisible() const { return bBuildingsVisible; }
 
 	// Editor: GPS / altitude / clutter under the mouse in the level viewport (top left).
 	UPROPERTY(EditAnywhere, Category = "AtlasScape|Editor") bool bShowCursorInfoInEditor = true;
@@ -200,6 +216,10 @@ private:
 	bool IsEditorPreviewWorld() const;
 	void OnGeoref(const TArray<uint8>& Bytes);
 	void OnClutter(const TArray<uint8>& Bytes);
+	void OnCoverageIndex(const TArray<uint8>& Bytes);
+	void ApplyCoverage();
+	FAtlasCoverage Coverage;
+	bool bBuildingsVisible = true;
 	void OnTileFile(const FPendingFile& File, const TArray<uint8>& Bytes);
 	void OnSites(const TArray<uint8>& Bytes);
 	UMaterialInterface* ResolveMaterial(UMaterialInterface* Explicit, const TCHAR* DefaultPath) const;

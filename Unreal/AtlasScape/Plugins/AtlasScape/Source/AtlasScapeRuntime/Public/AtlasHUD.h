@@ -21,5 +21,6 @@ public:
 	virtual void DrawHUD() override;
 
 private:
+	void DrawCoverageLegend(float X, float Y, const struct FAtlasCoverageLayer& Layer);
 	void DrawPanel(float X, float Y, const TArray<FString>& Lines, const FLinearColor& Background);
 };

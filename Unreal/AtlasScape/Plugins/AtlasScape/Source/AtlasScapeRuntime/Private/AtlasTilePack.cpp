@@ -152,6 +152,7 @@ void AAtlasTilePack::ClearLoaded()
 	RoadLayerInfos.Reset();
 	ClutterColorMaterials.Reset();
 	for (FAtlasClutterLayer& L : ClutterLayers) { L.AreaKm2 = 0.f; }
+	Coverage = FAtlasCoverage();
 	Tiles.Reset();
 	TileLookup.Reset();
 	Queue.Reset();
@@ -221,6 +222,11 @@ void AAtlasTilePack::PostEditChangeProperty(FPropertyChangedEvent& Event)
 	const FName Member = Event.MemberProperty ? Event.MemberProperty->GetFName() : NAME_None;
 	if (Member == GET_MEMBER_NAME_CHECKED(AAtlasTilePack, ClutterLayers)) { ApplyClutterLayers(); return; }
 	if (Member == GET_MEMBER_NAME_CHECKED(AAtlasTilePack, LandmarkCategories)) { ApplyLandmarkCategories(); return; }
+	if (Member == GET_MEMBER_NAME_CHECKED(AAtlasTilePack, CoverageLayer) || Member == GET_MEMBER_NAME_CHECKED(AAtlasTilePack, CoverageOpacity))
+	{
+		ApplyCoverage();
+		return;
+	}
 	if (Member == GET_MEMBER_NAME_CHECKED(AAtlasTilePack, bShowCursorInfoInEditor)) { return; }
 	if (IsEditorPreviewWorld()) { ReloadPreview(); }
 }
@@ -391,6 +397,11 @@ void AAtlasTilePack::OnGeoref(const TArray<uint8>& Bytes)
 		const FString File = (*C)->GetStringField(TEXT("file"));
 		ReadFileAsync(File, [this](bool bOk, const TArray<uint8>& B) { if (bOk) { OnClutter(B); } });
 	}
+	FString CoverageFile;
+	if (J->TryGetStringField(TEXT("coverage"), CoverageFile))
+	{
+		ReadFileAsync(CoverageFile, [this](bool bOk, const TArray<uint8>& B) { if (bOk) { OnCoverageIndex(B); } });
+	}
 	Status = FString::Printf(TEXT("Chargement de %d fichiers"), TotalFiles);
 }
 
@@ -404,6 +415,68 @@ void AAtlasTilePack::OnClutter(const TArray<uint8>& Bytes)
 		ClutterCols = static_cast<int32>(W->GetWidth());
 		ClutterRows = static_cast<int32>(W->GetHeight());
 		ClutterCodes = MoveTemp(Raw);
+	}
+}
+
+// ------------------------------------------------------------------ radio coverage
+
+void AAtlasTilePack::OnCoverageIndex(const TArray<uint8>& Bytes)
+{
+	if (!Coverage.ParseIndex(BytesToString(Bytes)))
+	{
+		UE_LOG(LogAtlasScape, Warning, TEXT("coverage.json invalide"));
+		return;
+	}
+	for (int32 i = 0; i < Coverage.Layers.Num(); ++i)
+	{
+		const FString File = Coverage.Layers[i].File;
+		ReadFileAsync(File, [this, i, File](bool bOk, const TArray<uint8>& B)
+		{
+			if (!bOk) { return; }
+			if (!Coverage.SetCodes(i, B)) { UE_LOG(LogAtlasScape, Warning, TEXT("%s: image de couverture invalide"), *File); return; }
+			if (Coverage.Layers[i].Id == CoverageLayer) { ApplyCoverage(); }
+		});
+	}
+}
+
+void AAtlasTilePack::ApplyCoverage()
+{
+	const FAtlasCoverageLayer* Layer = GetActiveCoverage();
+	for (AAtlasGroundTile* G : GroundTiles) { if (IsValid(G)) { G->ShowCoverage(Coverage, Layer, CoverageOpacity); } }
+}
+
+void AAtlasTilePack::SetCoverageLayer(const FString& Id)
+{
+	CoverageLayer = Id;
+	ApplyCoverage();
+}
+
+void AAtlasTilePack::CycleCoverageLayer()
+{
+	const int32 Current = Coverage.Layers.IndexOfByPredicate([this](const FAtlasCoverageLayer& L) { return L.Id == CoverageLayer; });
+	// INDEX_NONE (-1) is "off": the next one is the first layer.
+	const int32 Next = Current + 1;
+	SetCoverageLayer(Coverage.Layers.IsValidIndex(Next) ? Coverage.Layers[Next].Id : FString());
+}
+
+FString AAtlasTilePack::CoverageTextAt(const FVector& World) const
+{
+	const FAtlasCoverageLayer* Layer = GetActiveCoverage();
+	if (!Layer) { return FString(); }
+	double E, N;
+	WorldToLocalM(World, E, N);
+	uint8 Code = 0;
+	return Coverage.CodeAt(*Layer, E, N, Code) ? Layer->Describe(Code) : FString(TEXT("Hors calcul"));
+}
+
+void AAtlasTilePack::SetBuildingsVisible(bool bVisible)
+{
+	bBuildingsVisible = bVisible;
+	for (AAtlasBuildingTile* B : BuildingTiles)
+	{
+		if (!IsValid(B)) { continue; }
+		B->SetActorHiddenInGame(!bVisible);
+		B->SetActorEnableCollision(bVisible);   // hidden buildings must not catch the clicks
 	}
 }
 
@@ -538,6 +611,7 @@ void AAtlasTilePack::OnTileFile(const FPendingFile& File, const TArray<uint8>& B
 			});
 		}
 		BuildingTiles.Add(B);
+		if (!bBuildingsVisible) { SetBuildingsVisible(false); }
 		return;
 	}
 	// Ground tile: its own actor, pivot at the tile centre (lowest point), one mesh section per clutter class.
@@ -589,10 +663,13 @@ void AAtlasTilePack::OnTileFile(const FPendingFile& File, const TArray<uint8>& B
 				Tex->SRGB = true;
 				Tex->UpdateResource();
 				Mid->SetTextureParameterValue(TEXT("BaseMap"), Tex);
+				Ground->MapTexture = Tex;
+				Ground->MapPng = MoveTemp(Data.ImagePng);
 			}
 		}
 	}
 	Ground->MapMaterial = Mid;
+	if (const FAtlasCoverageLayer* Layer = GetActiveCoverage()) { Ground->ShowCoverage(Coverage, Layer, CoverageOpacity); }
 
 	TArray<int32> Codes;
 	ByClass.GetKeys(Codes);
