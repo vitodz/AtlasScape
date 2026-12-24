@@ -74,6 +74,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sky);outline-of
 #pt{pointer-events:none;font-size:13px;max-width:250px;padding:8px 10px;z-index:3}
 #pt b{font-size:15px}
 #pt p{margin:0}
+#pt .ho{color:light-dark(#b0006f,#ff7cc8);font-size:13px}
+#info .nb{width:auto;min-height:32px;margin:0;padding:0;background:none;color:inherit;text-decoration:underline;font-size:13px;text-align:left}
 #dot{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border:3px solid var(--acc);background:#fff;border-radius:50%;z-index:2;pointer-events:none}
 #pov .hint{flex-basis:100%;text-align:center;margin:0}
 body.pov #hud,body.pov #layers,body.pov #info,body.pov .lbl{display:none!important}
@@ -286,7 +288,7 @@ function showCoverage(id){
   $('covOpt').hidden=!covLayer; for(const k of ['hCovT','hCov']) $(k).hidden=!covLayer;
   covU.covMix.value=covLayer?$('covO').value/100:0; $('covOV').textContent=$('covO').value+'%';
   if(!covLayer) return;
-  covU.covMap.value=covTexture(covLayer); $('hCovT').textContent=covLayer.id==='best_server'?'Server':covLayer.id.toUpperCase(); $('hCov').textContent='—';
+  covU.covMap.value=covTexture(covLayer); $('hCovT').textContent=covLayer.id==='best_server'?'Server':covLayer.id==='handover'?'Gap to next cell':covLayer.id.toUpperCase(); $('hCov').textContent='—';
   let items=covLayer.legend;
   if(covLayer.sectors){ const seen=new Set(covLayer.codes); items=covLayer.sectors.filter((s,i)=>seen.has(i+1)); }
   $('legend').replaceChildren(...items.map(e=>{ const li=document.createElement('li'), i=document.createElement('i');
@@ -298,6 +300,7 @@ function codeAt(l,x,z){ // code of a layer at a place, or -1 outside the grid
 }
 function coverageAt(x,z){
   const code=codeAt(covLayer,x,z); if(code<0) return '—'; if(!code) return 'No service';
+  if(code===covLayer.alone) return 'No other cell';
   return covLayer.sectors?covLayer.sectors[code-1].name:covValue(covLayer,code).toFixed(1)+' '+covLayer.unit;
 }
 
@@ -323,8 +326,9 @@ async function start(){
   if(geo.coverage){
     try{
       cov=await (await fetch(url(geo.coverage))).json();
-      total+=cov.layers.length;
+      total+=cov.layers.length+(cov.handover?1:0);
       for(const l of cov.layers){ l.codes=await grayPixels(await fetchBuf(url(l.file))); $('cov').add(new Option(l.label,l.id)); }
+      if(cov.handover) cov.second=await grayPixels(await fetchBuf(url(cov.handover.second_server)));
       const g=cov.grid; covU.covBox.value.set(g.min_e,-(g.min_n+g.rows*g.res_m),g.cols*g.res_m,g.rows*g.res_m);
       $('covBox').hidden=false; $('cov').value=cov.layers[0].id; showCoverage($('cov').value);
     }catch(e){ console.warn('Coverage ignored:',e); cov=null; showCoverage(''); }
@@ -442,6 +446,22 @@ function servedBy(name){ // best-server area of a cell and its mean level
   let n=0,t=0; for(let i=0;i<b.codes.length;i++) if(b.codes[i]===k){ n++; t+=covValue(r,r.codes[i]); }
   return {km2:n*cov.grid.res_m**2/1e6, mean:n?t/n:null};
 }
+// Handovers: places where two cells of the same frequency are within a few dB (cov.handover.margin_db).
+const usable=-115;   // dBm, places too weak to be used are not counted
+function neighbours(name){ // cells that share a handover zone with this one, largest zone first
+  const b=cov?.layers.find(l=>l.sectors), r=cov?.layers.find(l=>l.id==='rsrp'), h=cov?.layers.find(l=>l.id==='handover'); if(!b||!r||!h||!cov.second) return null;
+  const k=b.sectors.findIndex(x=>x.name===name)+1; if(!k) return null;
+  const n=new Map();
+  for(let i=0;i<b.codes.length;i++){ const p=b.codes[i], q=cov.second[i]; if((p!==k&&q!==k)||!p||!q||covValue(h,h.codes[i])>=cov.handover.margin_db||covValue(r,r.codes[i])<usable) continue;
+    const o=p===k?q:p; n.set(o,(n.get(o)||0)+1); }
+  return [...n].sort((x,y)=>y[1]-x[1]).map(([o,c])=>({name:b.sectors[o-1].name,km2:c*cov.grid.res_m**2/1e6}));
+}
+function cellNamed(name){ for(const m of sites.children) for(const c of m.userData.cells) if(c.name===name) return [m,c]; return null; }
+function neighbourList(name){
+  const l=neighbours(name); if(!l) return '';
+  return `<h3>Handover neighbours</h3>${l.length?`<table>${l.slice(0,6).map(x=>`<tr><td>${cellNamed(x.name)?`<button class="nb" data-n="${esc(x.name)}">${esc(x.name)}</button>`:esc(x.name)}</td><td>${x.km2.toFixed(2)} km²</td></tr>`).join('')}</table>
+    <p class="note">Area where both cells are within ${cov.handover.margin_db} dB, at ${usable} dBm or more.${l.length>6?` ${l.length-6} smaller ones not shown.`:''}</p>`:'<p class="note">No handover zone with another cell.</p>'}`;
+}
 function renderInfo(){
   if(!selected) return; const s=selected.userData, c=cell, name=info?.sites?.[s.id]?.name;
   $('infoT').textContent=c?c.name:s.id;
@@ -453,12 +473,13 @@ function renderInfo(){
       (c.band?row('Band',esc(c.band)):'')+row('DL frequency',esc(c.f)+' MHz')+(c.pci!=null?row('PCI',esc(c.pci)):'')+
       row('Azimuth',esc(c.az)+'°')+row('Tilt (mech. + elec.)',`${esc(c.mt)}° + ${esc(c.et)}°`)+row('Height',esc(s.h)+' m')+
       (v?row('Served area (computed)',fmt(v.km2)+' km²')+row('Mean RSRP (computed)',fmt(v.mean)+' dBm'):row('Coverage','not computed for this band'))}</table>
-     <h3>Under the mouse</h3><table>${row('Distance','<span id="pD">—</span>')+row("Azimuth offset",'<span id="pA">—</span>')+row('Vertical offset from the beam','<span id="pV">—</span>')}</table>`;
+     ${neighbourList(c.name)}<h3>Under the mouse</h3><table>${row('Distance','<span id="pD">—</span>')+row("Azimuth offset",'<span id="pA">—</span>')+row('Vertical offset from the beam','<span id="pV">—</span>')}</table>`;
   }
   const k=kpiTable(s);
   $('infoB').innerHTML=h+(c?'':cellButtons(s))+(k?`<details><summary>KPI</summary>${k}</details>`:'');
   $('info').style.display='block'; document.body.classList.add('sel');
   for(const b of $('infoB').querySelectorAll('[data-c]')) b.addEventListener('click',()=>showCell(selected,s.cells[+b.dataset.c]));
+  for(const b of $('infoB').querySelectorAll('[data-n]')) b.addEventListener('click',()=>showCell(...cellNamed(b.dataset.n)));
   syncPick();
 }
 function showSite(m){
@@ -615,12 +636,17 @@ async function probe(e){
   glow.geometry.dispose(); glow.geometry=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(ps,3)); glow.visible=true;
   point.building=`Building: ${b[F('height_m')].toFixed(1)} m ${b[F('height_known')]?'(from data)':'(default height)'}`; showPoint();
 }
+function nextCell(p,l,code){
+  if(code===l.alone) return 'No other cell on this frequency';
+  const gap=covValue(l,code), o=cov.second?codeAt({codes:cov.second},p.x,p.z):0, name=o>0?esc(cov.layers.find(x=>x.sectors).sectors[o-1].name):'another cell';
+  return (gap<cov.handover.margin_db?'<b class="ho">Handover zone</b><br>':'')+`Next cell: ${name}, ${gap<.13?'same level':gap.toFixed(1)+' dB lower'}`;
+}
 function showPoint(){
   if(!point||!cell) return; const p=point.at, s=selected.userData, at=id=>{ const l=cov?.layers.find(x=>x.id===id), c=l?codeAt(l,p.x,p.z):-1; return [l,c]; };
-  const [rl,rc]=at('rsrp'), [ql,qc]=at('sinr'), [bl,bc]=at('best_server'), dx=p.x-s.x, dz=p.z-s.z, d=Math.hypot(dx,dz), da=wrap(heading(dx,dz)-cell.az);
+  const [rl,rc]=at('rsrp'), [ql,qc]=at('sinr'), [bl,bc]=at('best_server'), [hl,hc]=at('handover'), dx=p.x-s.x, dz=p.z-s.z, d=Math.hypot(dx,dz), da=wrap(heading(dx,dz)-cell.az);
   const line=x=>`<p>${x}</p>`, best=bc>0?bl.sectors[bc-1].name:null;
   $('pt').innerHTML=line(rc>0?`<b>Predicted RSRP ${covValue(rl,rc).toFixed(1)} dBm</b>`:`<b>${rc===0?'No service computed here':'Not computed here'}</b>`)+
-    (best?line(best===cell.name?'This is the best cell here':`From the best cell: ${esc(best)}`):'')+(qc>0?line(`SINR ${covValue(ql,qc).toFixed(1)} dB`):'')+
+    (best?line(best===cell.name?'This is the best cell here':`From the best cell: ${esc(best)}`):'')+(qc>0?line(`SINR ${covValue(ql,qc).toFixed(1)} dB`):'')+(hc>0?line(nextCell(p,hl,hc)):'')+
     line(`Distance ${d.toFixed(0)} m · azimuth offset ${da>0?'+':''}${da.toFixed(0)}°`)+(point.building?line(point.building):'')+line('<small>Outdoors, 1.5 m above ground</small>');
 }
 function placePoint(){
@@ -684,8 +710,9 @@ function makeSteps(){
     {t:geo.name?`${geo.name} in 3D`:'The map in 3D',b:(cov?'Terrain, buildings and predicted radio coverage: green is strong, red is weak. ':'Terrain and buildings. ')+(touch?'One finger moves the map, two fingers zoom and rotate it.':'Drag to move, right drag to rotate, wheel to zoom.'),go(){ tourOut(); setLayer('rsrp'); }},
     cov&&{t:'Coverage layers',b:'RSRP is the signal level, SINR its quality, and Best server shows which cell serves each place. Watch them change.',ring:'covBox',lay:true,
       async go(run){ tourOut(); for(const id of ['rsrp','sinr','best_server','rsrp'].filter(has)){ setLayer(id); await wait(2200); if(run!==tourRun) return; } }},
+    has('handover')&&{t:'Handover zones',b:`In pink, two cells are within ${cov.handover.margin_db} dB: this is where a moving phone can change cell. Select a cell to see its neighbours.`,ring:'covBox',lay:true,go(){ tourOut(); setLayer('handover'); }},
     {t:'Read any place',b:touch?'Tap the map: position, altitude, land cover and level appear at the bottom.':'Move the mouse over the map: position, altitude, land cover and level appear at the bottom left.',ring:'hud',
-      async go(run){ tourOut(); if(!await landed(run)) return; const q=renderer.domElement.getBoundingClientRect(); pending={clientX:q.left+q.width/2,clientY:q.top+q.height*.6}; }},
+      async go(run){ tourOut(); setLayer('rsrp'); if(!await landed(run)) return; const q=renderer.domElement.getBoundingClientRect(); pending={clientX:q.left+q.width/2,clientY:q.top+q.height*.6}; }},
     {t:'Choose a site',b:`${press} a mast on the map, or use the Site list. The camera flies to it.`,ring:'pick',go(){ exitPov(); showSite(a); }},
     {t:'Choose a cell',b:'The blue outline shows where the antenna points. The card gives its frequency, azimuth, tilt, height and served area.',ring:'info',go(){ tourCell(a,c); }},
     cov&&{t:'Level at a place',b:`With a cell selected, ${press.toLowerCase()} the ground or a building: predicted RSRP, SINR, best cell and distance. Try it yourself.`,
