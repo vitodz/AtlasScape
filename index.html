@@ -50,6 +50,16 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sky);outline-of
 #pov .bar label{gap:6px;min-height:0;cursor:default}
 #pov .bar input{width:150px}
 #pov .bar b{display:inline-block;min-width:44px}
+#tourGo{width:auto;min-height:32px;margin:0 0 0 auto;background:#fff;color:#10223a;flex:none}
+#tour{left:50%;top:64px;transform:translateX(-50%);width:min(420px,calc(100% - 16px));z-index:5;box-shadow:0 6px 24px #0004}
+#tour h2{font:600 17px/1.2 Outfit,Inter,sans-serif;margin:2px 0 6px}
+#tour p{margin:0}
+#tour a{color:inherit;font-weight:600}
+#tour .row{display:flex;gap:8px;margin-top:10px}
+#tour .row button{margin:0}
+#tour .plain{background:none;color:var(--ink);border:1px solid var(--line)}
+#tour .x{position:absolute;right:6px;top:4px;width:36px;min-height:36px;margin:0;background:none;color:var(--ink);font-size:20px}
+.ring{outline:3px solid var(--acc)!important;outline-offset:3px}
 #pt{pointer-events:none;font-size:13px;max-width:250px;padding:8px 10px;z-index:3}
 #pt b{font-size:15px}
 #pt p{margin:0}
@@ -71,7 +81,9 @@ select:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
 .note{font-size:12px;opacity:.75;margin:6px 0 0}
 @media(max-width:700px),(max-height:500px){
 header{height:44px;padding:0 12px;flex-wrap:nowrap;white-space:nowrap}
-header h1{font-size:19px}.tag{display:none}
+header h1{font-size:18px;flex:none}.tag{display:none}header p{overflow:hidden;text-overflow:ellipsis;font-size:12px}
+#tour{top:52px;font-size:14px;padding:8px 10px}#tour .row{margin-top:8px}body.tour #pick{display:none}
+body.tour #layers{max-height:48%}
 #pick{top:52px;left:8px;right:8px;width:auto;max-width:460px;grid-template-columns:1fr 1fr;padding:8px}
 #pick label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 select{font-size:16px;min-height:42px}
@@ -89,13 +101,14 @@ body.lay #hud,body.lay #info,body.sel #hud{display:none!important}
 #pov .bar{bottom:8px;width:calc(100% - 16px);max-width:460px;padding:8px;gap:6px 10px}
 #pov .bar label{flex:1 1 100%}#pov .bar input{flex:1;width:auto}#pov .bar button{flex:1}
 }
-@media(max-height:500px){#info,#layers,#pov .bar{max-width:min(460px,60%)}#pov .bar label{flex:1 1 40%}#pov .bar button{flex:1 0 40%;min-height:34px;white-space:nowrap}#pov .hint{display:none}#info{max-height:50%}}
+@media(max-height:500px){#info,#layers,#pov .bar{max-width:min(460px,60%)}#pov .bar label{flex:1 1 40%}#pov .bar button{flex:1 0 40%;min-height:34px;white-space:nowrap}#pov .hint{display:none}#info{max-height:50%}
+#tour{left:auto;right:8px;transform:none;width:min(320px,38%);max-height:calc(100% - 60px);overflow:auto}body.tour #layers{max-height:80%}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
 <body>
 <div id="view"></div>
-<header><h1 id="title">AtlasScape</h1><p><span class="tag">Terrain, buildings, sites and radio coverage. </span><span id="demo" hidden>Fictitious demo sites.</span></p></header>
+<header><h1 id="title">AtlasScape</h1><p><span class="tag">Terrain, buildings, sites and radio coverage. </span><span id="demo" hidden>Fictitious demo sites.</span></p><button id="tourGo" hidden>Demo</button></header>
 <section id="pick" class="card" hidden>
   <label for="pSite">Site</label><label for="pCell">Cell</label>
   <select id="pSite"></select><select id="pCell" disabled></select>
@@ -137,10 +150,13 @@ body.lay #hud,body.lay #info,body.sel #hud{display:none!important}
 </section>
 <section id="info" class="card"><button class="x" id="infoX" aria-label="Close">×</button><h2 id="infoT"></h2><div id="infoB"></div></section>
 <div id="pov" hidden><div class="lobe" id="lobe"><b>Main lobe 65° × 10°</b></div>
-  <div class="bar"><label>Azimuth <input type="range" id="povAz" min="0" max="359" step="1"><b id="povA"></b></label>
+  <div class="bar" id="povBar"><label>Azimuth <input type="range" id="povAz" min="0" max="359" step="1"><b id="povA"></b></label>
   <label>Tilt <input type="range" id="povTi" min="-60" max="85" step="0.5"><b id="povT"></b></label>
   <button id="povC">Recentre</button><button id="povX">Leave the view</button>
   <p class="note hint">Click the ground or a building: predicted RSRP</p></div></div>
+<section id="tour" class="card" aria-label="Demo" hidden><button class="x" id="tourX" aria-label="Close the demo">×</button>
+  <p class="note" id="tourN" style="margin:0"></p><h2 id="tourT" tabindex="-1"></h2><p id="tourB" aria-live="polite"></p>
+  <div class="row"><button id="tourP" class="plain"></button><button id="tourF"></button></div></section>
 <div id="dot" hidden></div><div id="pt" class="card" role="status" hidden></div>
 <div id="attr">Terrain: Copernicus DEM GLO-30 · Land cover: ESA WorldCover 2021 (CC-BY 4.0) · Buildings: © OpenStreetMap contributors, Overture Maps Foundation (ODbL)</div>
 <div id="load"><div><b>Loading the 3D map…</b><div id="bar"><i></i></div><p class="note" id="loadT">Preparing</p></div></div>
@@ -338,7 +354,7 @@ async function start(){
     const el=document.createElement('button'); el.className='lbl'; el.textContent=s.id; el.addEventListener('click',()=>showSite(m)); view.appendChild(el); labels.push([el,m]);
   }
   $('siteN').textContent=`${sites.children.length} site(s) on the map`+(outside?`, ${outside} outside the area`:'');
-  assetUrl=url; fillPick(); applyScale(); home(true); $('load').remove();
+  assetUrl=url; fillPick(); applyScale(); home(true); $('load').remove(); offerTour();
 }
 
 function applyScale(){ const k=+$('scale').value; $('scaleV').textContent='×'+k; scaleMasts(); }
@@ -420,7 +436,7 @@ function renderInfo(){
   $('infoT').textContent=c?c.name:s.id;
   let h=`<p class="note">${c?esc(s.id)+' · ':''}${name?esc(name)+' · ':''}${s.lat.toFixed(5)}°, ${s.lon.toFixed(5)}° · ground ${s.ground.toFixed(0)} m</p>`;
   if(c){
-    h+='<p class="note">Click the ground or a building to read the level there.</p>';
+    h+=`<p class="note">${press} the ground or a building to read the level there.</p>`;
     const v=servedBy(c.name), row=(a,b)=>`<tr><td>${a}</td><td>${b}</td></tr>`;
     h+=`<table>${
       (c.band?row('Band',esc(c.band)):'')+row('DL frequency',esc(c.f)+' MHz')+(c.pci!=null?row('PCI',esc(c.pci)):'')+
@@ -601,9 +617,12 @@ function placePoint(){
   $('pt').hidden=$('dot').hidden=!on; if(!on) return;
   const x=(v.x+1)/2*view.clientWidth, y=(1-v.y)/2*view.clientHeight, b=$('pt'), w=b.offsetWidth, h=b.offsetHeight;
   $('dot').style.left=x+'px'; $('dot').style.top=y+'px';
-  b.style.left=Math.max(8,Math.min(view.clientWidth-w-8,x+w+24>view.clientWidth?x-w-16:x+16))+'px'; b.style.top=Math.max(52,Math.min(view.clientHeight-h-8,y-h-14))+'px';
+  let left=Math.max(8,Math.min(view.clientWidth-w-8,x+w+24>view.clientWidth?x-w-16:x+16)), top=Math.max(52,Math.min(view.clientHeight-h-8,y-h-14));
+  const q=$('tour').hidden?null:$('tour').getBoundingClientRect();   // never under the demo card
+  if(q&&left<q.right&&left+w>q.left&&top<q.bottom&&top+h>q.top){ if(q.left>w+16) left=q.left-w-8; else top=Math.min(view.clientHeight-h-8,q.bottom+8); }
+  b.style.left=left+'px'; b.style.top=top+'px';
 }
-addEventListener('keydown',e=>{ if(e.key==='Escape') exitPov(); });
+addEventListener('keydown',e=>{ if(e.key!=='Escape') return; if(!$('tour').hidden) endTour(); else exitPov(); });
 renderer.domElement.addEventListener('wheel',e=>{ if(pov&&!fly) pov.zoom=Math.max(1,Math.min(8,pov.zoom*(e.deltaY<0?1.15:1/1.15))); },{passive:true});
 $('povAz').addEventListener('input',e=>{ pov.az=+e.target.value; });
 $('povTi').addEventListener('input',e=>{ pov.tilt=+e.target.value; });
@@ -615,7 +634,8 @@ if(matchMedia('(pointer:coarse)').matches){ $('help').textContent='One finger: m
 $('povX').addEventListener('click',exitPov);
 // The details file is read again every 30 s: a new KPI export shows up by itself.
 setInterval(async()=>{ if(info&&await loadInfo()) renderInfo(); },30000);
-$('infoX').addEventListener('click',()=>{ $('info').style.display='none'; document.body.classList.remove('sel'); selected=null; cell=null; clearPoint(); highlight(); syncPick(); });
+function closeInfo(){ $('info').style.display='none'; document.body.classList.remove('sel'); selected=null; cell=null; clearPoint(); highlight(); syncPick(); }
+$('infoX').addEventListener('click',closeInfo);
 $('lyB').addEventListener('change',e=>buildings.visible=e.target.checked);
 $('lyS').addEventListener('change',e=>sites.visible=e.target.checked);
 $('lyL').addEventListener('change',()=>{});
@@ -624,10 +644,81 @@ $('cov').addEventListener('change',e=>showCoverage(e.target.value));
 $('covO').addEventListener('input',()=>showCoverage($('cov').value));
 $('home').addEventListener('click',()=>{ closeLayers(); home(); });
 
+// ---------- demo: a guided tour, only when the visitor asks for it
+// Each step puts the map in its own state, so Next, Back and Close work at any time.
+let tourAt=-1, tourRun=0, steps=[], sway=null;
+const touch=matchMedia('(pointer:coarse)').matches, press=touch?'Tap':'Click';
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function landed(run){ do await wait(80); while(fly&&run===tourRun); return run===tourRun; }
+function setLayer(id){ if(cov?.layers.some(l=>l.id===id)){ $('cov').value=id; showCoverage(id); } }
+function tourOut(){ exitPov(); closeInfo(); home(); }
+function tourCell(m,c){ if(pov) exitPov(); if(selected!==m||cell!==c) showCell(m,c); else behindCell(); }
+function tourPov(m,c){ if(selected!==m||cell!==c){ if(pov) exitPov(); showCell(m,c); } enterPov(); }
+function tourProbe(d,onBuilding){ // a click for the visitor: at d metres in front of the cell, or on a building in view
+  const w=view.clientWidth, h=view.clientHeight, b=renderer.domElement.getBoundingClientRect(); let x=w/2, y=h*.6;
+  if(onBuilding){
+    search: for(const v of [.56,.6,.52,.66]) for(const u of [.5,.42,.58,.35,.65]){
+      ndc.set(u*2-1,1-v*2); ray.setFromCamera(ndc,cam); let o=ray.intersectObjects([terrain,buildings],true)[0]?.object;
+      while(o&&o!==buildings) o=o.parent; if(o){ x=u*w; y=v*h; break search; } }
+  }else{
+    const s=selected.userData, px=s.x+Math.sin(cell.az*D2R)*d, pz=s.z-Math.cos(cell.az*D2R)*d, v=new THREE.Vector3(px,groundAt(px,pz)??s.ground,pz).project(cam);
+    if(Math.abs(v.x)<.9&&Math.abs(v.y)<.9){ x=(v.x+1)/2*w; y=(1-v.y)/2*h; }
+  }
+  probe({clientX:b.left+x,clientY:b.top+y});
+}
+function makeSteps(){
+  const list=sites.children, a=list[0], c=a.userData.cells[0], far=m=>m.position.distanceTo(a.position);
+  const b=list.filter(m=>far(m)>400).sort((p,q)=>far(p)-far(q))[0], has=id=>cov?.layers.some(l=>l.id===id);
+  return [
+    {t:geo.name?`${geo.name} in 3D`:'The map in 3D',b:(cov?'Terrain, buildings and predicted radio coverage: green is strong, red is weak. ':'Terrain and buildings. ')+(touch?'One finger moves the map, two fingers zoom and rotate it.':'Drag to move, right drag to rotate, wheel to zoom.'),go(){ tourOut(); setLayer('rsrp'); }},
+    cov&&{t:'Coverage layers',b:'RSRP is the signal level, SINR its quality, and Best server shows which cell serves each place. Watch them change.',ring:'covBox',lay:true,
+      async go(run){ tourOut(); for(const id of ['rsrp','sinr','best_server','rsrp'].filter(has)){ setLayer(id); await wait(2200); if(run!==tourRun) return; } }},
+    {t:'Read any place',b:touch?'Tap the map: position, altitude, land cover and level appear at the bottom.':'Move the mouse over the map: position, altitude, land cover and level appear at the bottom left.',ring:'hud',
+      async go(run){ tourOut(); if(!await landed(run)) return; const q=renderer.domElement.getBoundingClientRect(); pending={clientX:q.left+q.width/2,clientY:q.top+q.height*.6}; }},
+    {t:'Choose a site',b:`${press} a mast on the map, or use the Site list. The camera flies to it.`,ring:'pick',go(){ exitPov(); showSite(a); }},
+    {t:'Choose a cell',b:'The blue outline shows where the antenna points. The card gives its frequency, azimuth, tilt, height and served area.',ring:'info',go(){ tourCell(a,c); }},
+    cov&&{t:'Level at a place',b:`With a cell selected, ${press.toLowerCase()} the ground or a building: predicted RSRP, SINR, best cell and distance. Try it yourself.`,
+      async go(run){ tourCell(a,c); if(await landed(run)) tourProbe(220); }},
+    {t:'See what the antenna sees',b:`View from the antenna puts you in its place: real height, azimuth and tilt. The frame is its main lobe. ${touch?'Slide':'Drag'} to look around.`,ring:'povBar',
+      async go(run){ tourPov(a,c); if(await landed(run)&&!calm.matches) sway={t:performance.now(),az:cell.az}; }},
+    cov&&{t:'Buildings, from the antenna',b:`${press} a building in this view to see its height and the level there.`,async go(run){ tourPov(a,c); if(await landed(run)) tourProbe(0,true); }},
+    b&&{t:'Fly to another site',b:'The camera rises, turns, travels and lands in the other antenna. Untick "Fly over between sites" in Layers for a direct move.',
+      async go(run){ if(!pov||selected!==a){ tourPov(a,c); if(!await landed(run)) return; } showSite(b); }},
+    {t:'Your display',b:'Change the opacity, hide the buildings or the names, and set the size of the masts.',ring:'layers',lay:true,go(){ tourOut(); setLayer('rsrp'); }},
+    {t:'And in the full application',b:'The Unreal version also turns and tilts the antennas: the coverage is computed again at once, with before, after and difference. AtlasScape is free, and builds a map of your own city. <a href="https://github.com/vitodz/AtlasScape" target="_blank" rel="noopener">See the project on GitHub</a>',go(){ tourOut(); }},
+  ].filter(Boolean);
+}
+function tourCard(n,title,text,back,next){ $('tourN').textContent=n; $('tourT').textContent=title; $('tourB').innerHTML=text; $('tourP').textContent=back; $('tourF').textContent=next; $('tour').hidden=false; }
+function unring(){ for(const e of document.querySelectorAll('.ring')) e.classList.remove('ring'); }
+function showStep(i){
+  const s=steps[tourAt=i], last=i===steps.length-1; tourRun++; sway=null; unring(); clearPoint();
+  document.body.classList.add('tour');
+  tourCard(`Demo · ${i+1} of ${steps.length}`,s.t,s.b,i?'Back':'Close',last?'Explore the map':'Next');
+  s.go(tourRun);
+  document.body.classList.toggle('lay',!!s.lay); $('layBtn').setAttribute('aria-expanded',!!s.lay);
+  if(s.ring) $(s.ring).classList.add('ring'); $('layers').scrollTop=0;
+}
+function startTour(){ remember(); steps=makeSteps(); showStep(0); $('tourF').focus({preventScroll:true}); }
+function endTour(){ remember(); tourRun++; tourAt=-1; sway=null; unring(); closeLayers(); document.body.classList.remove('tour'); $('tour').hidden=true; }
+function remember(){ try{ localStorage.setItem('atlasDemo','seen'); }catch(e){} }
+function offerTour(){ // small invitation on the first visit; the map stays usable
+  if(!sites.children.length) return; $('tourGo').hidden=false;
+  let seen=null; try{ seen=localStorage.getItem('atlasDemo'); }catch(e){}
+  if(!seen) tourCard('','First visit?','A short demo shows everything the map can do. You can stop it at any time.','No thanks','Start the demo');
+}
+$('tourGo').addEventListener('click',startTour);
+$('tourX').addEventListener('click',endTour);
+$('tourP').addEventListener('click',()=>{ if(tourAt>0) showStep(tourAt-1); else endTour(); });
+$('tourF').addEventListener('click',()=>{ if(tourAt<0) startTour(); else if(tourAt<steps.length-1) showStep(tourAt+1); else endTour(); });
+renderer.domElement.addEventListener('pointerdown',()=>{ sway=null; },{capture:true});
+$('pov').addEventListener('pointerdown',()=>{ sway=null; });
+function stepSway(){ // a slow look to both sides, once
+  if(!sway||!pov||fly) return; const k=Math.min(1,(performance.now()-sway.t)/9000); pov.az=sway.az+28*Math.sin(k*2*Math.PI); if(k===1) sway=null; }
+
 // ---------- render loop
 const v3=new THREE.Vector3();
 function frame(){
-  requestAnimationFrame(frame); if(fly) stepFly(); if(pov) placePov(); else if(!fly) ctl.update(); scaleMasts(); placePoint(); updateHud(); renderer.render(scene,cam);
+  requestAnimationFrame(frame); if(fly) stepFly(); stepSway(); if(pov) placePov(); else if(!fly) ctl.update(); scaleMasts(); placePoint(); updateHud(); renderer.render(scene,cam);
   const show=$('lyL').checked&&sites.visible, w=view.clientWidth, h=view.clientHeight;
   for(const [el,m] of labels){ v3.copy(m.position); v3.y+=m.userData.h*m.scale.y; v3.project(cam);
     const vis=show&&v3.z<1&&Math.abs(v3.x)<1.1&&Math.abs(v3.y)<1.1;
