@@ -122,7 +122,7 @@ body.lay #hud,body.lay #info,body.sel #hud{display:none!important}
   <input type="range" id="scale" min="1" max="20" value="6">
   <p class="note" id="siteN"></p>
   <button id="home">Overview</button>
-  <p class="note" id="help">Drag: move · Right drag: rotate · Wheel: zoom · Click a site or an antenna: select</p>
+  <p class="note" id="help">Drag: move · Right drag: rotate · Wheel: zoom · Click a site or an antenna: select · With a cell selected, click the map: predicted RSRP</p>
   <p class="note" id="attr2"></p>
 </section>
 <section id="hud" class="card" aria-live="polite">
@@ -384,7 +384,9 @@ renderer.domElement.addEventListener('click',e=>{
   if(pov){ if(!fly) probe(e); return; }
   const r=renderer.domElement.getBoundingClientRect();
   ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1); ray.setFromCamera(ndc,cam);
-  const hit=sites.visible&&ray.intersectObject(sites,true)[0]; if(!hit) return;
+  // With a cell selected, a click beside the masts reads the level there; the beam hints do not block it.
+  const hit=sites.visible&&ray.intersectObject(sites,true).find(h=>!cell||h.object.geometry.type!=='ConeGeometry');
+  if(!hit){ if(cell&&!fly) probe(e); return; }
   let o=hit.object, c=null; while(o.parent!==sites){ c=c||o.userData.cell; o=o.parent; }
   if(c) showCell(o,c); else showSite(o);
 });
@@ -418,6 +420,7 @@ function renderInfo(){
   $('infoT').textContent=c?c.name:s.id;
   let h=`<p class="note">${c?esc(s.id)+' · ':''}${name?esc(name)+' · ':''}${s.lat.toFixed(5)}°, ${s.lon.toFixed(5)}° · ground ${s.ground.toFixed(0)} m</p>`;
   if(c){
+    h+='<p class="note">Click the ground or a building to read the level there.</p>';
     const v=servedBy(c.name), row=(a,b)=>`<tr><td>${a}</td><td>${b}</td></tr>`;
     h+=`<table>${
       (c.band?row('Band',esc(c.band)):'')+row('DL frequency',esc(c.f)+' MHz')+(c.pci!=null?row('PCI',esc(c.pci)):'')+
@@ -435,11 +438,11 @@ function showSite(m){
   closeLayers(); const from=selected;
   // From the antenna view, go to the same sector of the other site.
   if(pov){ const l=m.userData.cells; return showCell(m,l.find(c=>c.band===cell.band&&c.sector===cell.sector)||l[0]); }
-  selected=m; cell=null; highlight(); renderInfo(); $('info').scrollTop=0;
+  selected=m; cell=null; clearPoint(); highlight(); renderInfo(); $('info').scrollTop=0;
   const p=m.position, d=cam.position.clone().sub(ctl.target).setY(0); if(d.lengthSq()<1) d.set(0,0,1);
   flyTo(d.setLength(1100).add(p).setY(p.y+750),p,from!==m&&p);
 }
-function showCell(m,c){ const other=selected!==m; if(other) clearPoint(); closeLayers(); selected=m; cell=c; highlight(); renderInfo(); $('info').scrollTop=0; if(pov) enterPov(other); else behindCell(other); }
+function showCell(m,c){ const other=selected!==m; if(other) clearPoint(); closeLayers(); selected=m; cell=c; highlight(); renderInfo(); showPoint(); $('info').scrollTop=0; if(pov) enterPov(other); else behindCell(other); }
 // Outside view, behind the antenna and looking along its azimuth.
 function behindCell(other){
   const s=selected.userData, x=Math.sin(cell.az*D2R), z=-Math.cos(cell.az*D2R), px=s.x-x*650, pz=s.z-z*650;
@@ -565,7 +568,7 @@ addEventListener('pointermove',e=>{ const a=held.get(e.pointerId); if(!pov||fly|
   held.set(e.pointerId,b); });
 for(const n of ['pointerup','pointercancel']) addEventListener(n,e=>held.delete(e.pointerId));
 
-// ---------- click in the antenna view -> predicted level at that place
+// ---------- click with a cell selected, in the antenna view or outside -> predicted level at that place
 let point=null, probeId=0;
 const glow=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({color:0xffb347,transparent:true,opacity:.75,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide}));
 glow.visible=false; glow.frustumCulled=false; scene.add(glow);
@@ -594,7 +597,7 @@ function showPoint(){
     line(`Distance ${d.toFixed(0)} m · azimuth offset ${da>0?'+':''}${da.toFixed(0)}°`)+(point.building?line(point.building):'')+line('<small>Outdoors, 1.5 m above ground</small>');
 }
 function placePoint(){
-  const v=point&&pov&&!fly?point.at.clone().project(cam):null, on=!!v&&v.z<1&&Math.abs(v.x)<1&&Math.abs(v.y)<1;
+  const v=point&&cell&&!fly?point.at.clone().project(cam):null, on=!!v&&v.z<1&&Math.abs(v.x)<1&&Math.abs(v.y)<1;
   $('pt').hidden=$('dot').hidden=!on; if(!on) return;
   const x=(v.x+1)/2*view.clientWidth, y=(1-v.y)/2*view.clientHeight, b=$('pt'), w=b.offsetWidth, h=b.offsetHeight;
   $('dot').style.left=x+'px'; $('dot').style.top=y+'px';
@@ -608,11 +611,11 @@ $('povC').addEventListener('click',()=>enterPov());
 function closeLayers(){ document.body.classList.remove('lay'); $('layBtn').setAttribute('aria-expanded','false'); }
 $('layBtn').addEventListener('click',()=>$('layBtn').setAttribute('aria-expanded',document.body.classList.toggle('lay')));
 $('attr2').textContent=$('attr').textContent;
-if(matchMedia('(pointer:coarse)').matches){ $('help').textContent='One finger: move · Two fingers: zoom and rotate · Tap a site or an antenna: select'; document.querySelector('.hint').textContent='Tap the ground or a building: predicted RSRP'; }
+if(matchMedia('(pointer:coarse)').matches){ $('help').textContent='One finger: move · Two fingers: zoom and rotate · Tap a site or an antenna: select · With a cell selected, tap the map: predicted RSRP'; document.querySelector('.hint').textContent='Tap the ground or a building: predicted RSRP'; }
 $('povX').addEventListener('click',exitPov);
 // The details file is read again every 30 s: a new KPI export shows up by itself.
 setInterval(async()=>{ if(info&&await loadInfo()) renderInfo(); },30000);
-$('infoX').addEventListener('click',()=>{ $('info').style.display='none'; document.body.classList.remove('sel'); selected=null; cell=null; highlight(); syncPick(); });
+$('infoX').addEventListener('click',()=>{ $('info').style.display='none'; document.body.classList.remove('sel'); selected=null; cell=null; clearPoint(); highlight(); syncPick(); });
 $('lyB').addEventListener('change',e=>buildings.visible=e.target.checked);
 $('lyS').addEventListener('change',e=>sites.visible=e.target.checked);
 $('lyL').addEventListener('change',()=>{});
