@@ -78,7 +78,13 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sky);outline-of
 #info .nb{width:auto;min-height:32px;margin:0;padding:0;background:none;color:inherit;text-decoration:underline;font-size:13px;text-align:left}
 #dot{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border:3px solid var(--acc);background:#fff;border-radius:50%;z-index:2;pointer-events:none}
 #pov .hint{flex-basis:100%;text-align:center;margin:0}
-body.pov #hud,body.pov #layers,body.pov #info,body.pov .lbl{display:none!important}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid #0003}
+#who{position:absolute;z-index:3;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px 8px;font-size:12px;white-space:nowrap}
+#arrow{position:absolute;z-index:4;width:auto;margin:0;transform:translate(-50%,-50%);display:flex;align-items:center;gap:8px;padding:0 12px;white-space:nowrap;border:2px solid #fff;box-shadow:0 2px 10px #0005;font-size:13px}
+#arrow[hidden]{display:none}
+#arrow svg{width:20px;height:20px;flex:none}
+.lbl.srv{outline:3px solid #fff;box-shadow:0 0 0 5px var(--acc)}
+body.pov #hud,body.pov #layers,body.pov #info,body.pov .lbl:not(.srv){display:none!important}
 #attr{position:absolute;right:12px;bottom:4px;font-size:11px;opacity:.75;z-index:1;text-align:end;max-width:60%}
 #load{position:absolute;inset:0;display:grid;place-items:center;z-index:4;background:var(--bg)}
 #load div{width:min(420px,86vw)}
@@ -148,7 +154,7 @@ body.lay #hud,body.lay #info,body.sel #hud{display:none!important}
   <input type="range" id="scale" min="1" max="20" value="6">
   <p class="note" id="siteN"></p>
   <button id="home">Overview</button>
-  <p class="note" id="help">Drag: move · Right drag: rotate · Wheel: zoom · Click a site or an antenna: select · With a cell selected, click the map: predicted RSRP</p>
+  <p class="note" id="help">Drag: move · Right drag: rotate · Wheel: zoom · Click a site or an antenna: select · Mouse over the map: the site that covers the place · Click: keep it, and with a cell selected read the predicted RSRP</p>
   <p class="note" id="attr2"></p>
 </section>
 <section id="hud" class="card" aria-live="polite">
@@ -170,7 +176,7 @@ body.lay #hud,body.lay #info,body.sel #hud{display:none!important}
 <section id="tour" class="card" aria-label="Demo" hidden><button class="x" id="tourX" aria-label="Close the demo">×</button>
   <p class="note" id="tourN" style="margin:0"></p><h2 id="tourT" tabindex="-1"></h2><p id="tourB" aria-live="polite"></p>
   <div class="row"><button id="tourP" class="plain"></button><button id="tourF"></button></div></section>
-<div id="dot" hidden></div><div id="pt" class="card" role="status" hidden></div>
+<div id="dot" hidden></div><div id="who" hidden></div><button id="arrow" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1 18 18 10 14 2 18Z" fill="currentColor"/></svg><span></span></button><div id="pt" class="card" role="status" hidden></div>
 <div id="attr">Terrain: Copernicus DEM GLO-30 · Land cover: ESA WorldCover 2021 (CC-BY 4.0) · Buildings: © OpenStreetMap contributors, Overture Maps Foundation (ODbL)</div>
 <div id="load"><div><b>Loading the 3D map…</b><div id="bar"><i></i></div><p class="note" id="loadT">Preparing</p></div></div>
 
@@ -208,7 +214,7 @@ const sun=new THREE.DirectionalLight(0xffffff,1.6);sun.position.set(-1,2.2,1.2);
 const cam=new THREE.PerspectiveCamera(45,view.clientWidth/view.clientHeight,2,60000);
 const ctl=new MapControls(cam,renderer.domElement);
 ctl.maxPolarAngle=Math.PI*0.47;ctl.minDistance=40;ctl.maxDistance=20000;ctl.enableDamping=true;ctl.screenSpacePanning=false;
-addEventListener('resize',()=>{cam.aspect=view.clientWidth/view.clientHeight;cam.updateProjectionMatrix();renderer.setSize(view.clientWidth,view.clientHeight);});
+addEventListener('resize',()=>{cam.aspect=view.clientWidth/view.clientHeight;cam.updateProjectionMatrix();if(geo)reach();renderer.setSize(view.clientWidth,view.clientHeight);});
 
 const terrain=new THREE.Group(), buildings=new THREE.Group(), sites=new THREE.Group();
 scene.add(terrain,buildings,sites);
@@ -377,10 +383,12 @@ function scaleMasts(){ // drawn large from afar, real size within 200 m; the mas
   const k=+$('scale').value; for(const m of sites.children){ const d=cam.position.distanceTo(m.userData.ant);
     m.scale.setScalar(1+(k-1)*THREE.MathUtils.smoothstep(d,200,600)); m.visible=d>12; }
 }
+function reach(){ // how far the camera may go: more on large maps, and on narrow screens to show the same width
+  const span=Math.max(...geo.tiles.map(t=>t.min_e+t.size_m))-Math.min(...geo.tiles.map(t=>t.min_e)), k=Math.max(1,span/10000), far=k*(cam.aspect<1?1.7:1);
+  scene.fog.near=9000*far; scene.fog.far=22000*far; ctl.maxDistance=20000*far; cam.far=60000*k; cam.updateProjectionMatrix(); return k;
+}
 function home(now){
-  // Large maps: step back in proportion to their size.
-  const span=Math.max(...geo.tiles.map(t=>t.min_e+t.size_m))-Math.min(...geo.tiles.map(t=>t.min_e)), k=Math.max(1,span/10000);
-  scene.fog.near=9000*k; scene.fog.far=22000*k; ctl.maxDistance=20000*k; cam.far=60000*k; cam.updateProjectionMatrix();
+  const k=reach();   // large maps: step back in proportion to their size
   const p=new THREE.Vector3(-3200*k,geo.origin_wgs84.alt_m+4200*k,5200*k), t=new THREE.Vector3(0,geo.origin_wgs84.alt_m,-600);
   if(now){ fly=null; cam.position.copy(p); ctl.target.copy(t); ctl.update(); } else flyTo(p,t); }
 
@@ -388,7 +396,7 @@ function home(now){
 const ray=new THREE.Raycaster(), ndc=new THREE.Vector2(); let pending=null;
 for(const n of ['pointermove','pointerdown']) renderer.domElement.addEventListener(n,e=>{pending=e;});
 function updateHud(){
-  if(!pending||!geo||pov||fly) return; const e=pending; pending=null;
+  if(!pending||!geo||fly) return; const e=pending; pending=null; hover(e); if(pov) return;
   const r=renderer.domElement.getBoundingClientRect();
   ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1); ray.setFromCamera(ndc,cam);
   const hit=ray.intersectObject(terrain,true)[0];
@@ -417,7 +425,7 @@ renderer.domElement.addEventListener('click',e=>{
   ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1); ray.setFromCamera(ndc,cam);
   // With a cell selected, a click beside the masts reads the level there; the beam hints do not block it.
   const hit=sites.visible&&ray.intersectObject(sites,true).find(h=>!cell||h.object.geometry.type!=='ConeGeometry');
-  if(!hit){ if(cell&&!fly) probe(e); return; }
+  if(!hit){ if(!fly) probe(e); return; }
   let o=hit.object, c=null; while(o.parent!==sites){ c=c||o.userData.cell; o=o.parent; }
   if(c) showCell(o,c); else showSite(o);
 });
@@ -503,6 +511,7 @@ const calm=matchMedia('(prefers-reduced-motion: reduce)');
 const heading=(x,z)=>Math.atan2(x,-z)/D2R;
 const aim=(az,t)=>new THREE.Vector3(Math.sin(az*D2R)*Math.cos(t*D2R),-Math.sin(t*D2R),-Math.cos(az*D2R)*Math.cos(t*D2R));
 function startFly(end,over){
+  hoverOff();
   const v=cam.getWorldDirection(new THREE.Vector3()), p0=cam.position.clone(), dist=p0.distanceTo(end.p);
   let high=0;   // highest ground on the way
   if(dist>50) for(let i=0;i<=12;i++) high=Math.max(high,groundAt(p0.x+(end.p.x-p0.x)*i/12,p0.z+(end.p.z-p0.z)*i/12)??0);
@@ -535,6 +544,7 @@ function stepFly(){
     const e=step(0,1); cam.position.lerpVectors(f.p0,f.p,e); cam.position.y+=f.lift*4*e*(1-e);
     az=f.az0+f.turn*e; tilt=mix(f.tilt0,f.tilt,e); cam.fov=mix(f.fov0,f.fov,e);
   }
+  if(f.hold){ const d=f.hold.clone().sub(cam.position), k=step(0,.4), a=heading(d.x,d.z); az=f.az0+wrap(a-f.az0)*k; tilt=mix(f.tilt0,-Math.atan2(d.y,Math.hypot(d.x,d.z))/D2R,k); }
   cam.updateProjectionMatrix(); cam.lookAt(aim(az,tilt).add(cam.position)); cam.updateMatrixWorld();
   if(f.k===1){ fly=null; if(f.t) ctl.target.copy(f.t); }
 }
@@ -592,8 +602,8 @@ function enterPov(other){
   closeLayers(); document.body.classList.add('pov'); $('pov').hidden=false; syncPick(); showPoint();
   startFly({p:selected.userData.ant.clone(),az:pov.az,tilt:pov.tilt,fov:povFov()},other&&$('lyF').checked);
 }
-function exitPov(){
-  if(!pov) return; pov=null; clearPoint(); ctl.enabled=true; behindCell();
+function exitPov(stay){ // stay: keep the point and let the caller move the camera
+  if(!pov) return; pov=null; ctl.enabled=true; if(stay!==true){ clearPoint(); behindCell(); }
   fan.visible=!!cell; document.body.classList.remove('pov'); $('pov').hidden=true; syncPick();
 }
 function placePov(){
@@ -616,16 +626,80 @@ addEventListener('pointermove',e=>{ const a=held.get(e.pointerId); if(!pov||fly|
   held.set(e.pointerId,b); });
 for(const n of ['pointerup','pointercancel']) addEventListener(n,e=>held.delete(e.pointerId));
 
+// ---------- the cell that covers a place: under the mouse, and kept after a click
+let over=null;   // place under the mouse: {at, srv}
+function serverAt(p){ // best cell at a place: {name, color, m: its site, c: its cell}, or null
+  const l=cov?.layers.find(x=>x.sectors), k=l?codeAt(l,p.x,p.z):0; if(k<1) return null;
+  const s=l.sectors[k-1], [m,c]=cellNamed(s.name)||[]; return {name:s.name,color:s.color,m,c};
+}
+const swatch=s=>`<i class="sw" style="background:rgb(${s.color.join()})"></i>`;
+const km=d=>d<1000?d.toFixed(0)+' m':(d/1000).toFixed(1)+' km';
+const away=(m,p)=>Math.hypot(p.x-m.userData.x,p.z-m.userData.z);
+function hoverOff(){ over=null; $('who').hidden=true; }
+function hover(e){
+  hoverOff(); if(e.pointerType==='touch'||e.buttons||!covLayer) return;
+  const r=renderer.domElement.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top;
+  ndc.set(x/r.width*2-1,1-y/r.height*2); ray.setFromCamera(ndc,cam);
+  const hit=ray.intersectObjects(buildings.visible?[terrain,buildings]:[terrain],true)[0]; if(!hit) return;
+  const srv=serverAt(hit.point); if(!srv) return; over={at:hit.point.clone(),srv};
+  const w=$('who'); w.innerHTML=`${swatch(srv)}<b>${esc(srv.m?srv.m.userData.id:srv.name)}</b>${srv.m?' · cell '+esc(srv.name):''}`; w.hidden=false;
+  w.style.left=Math.min(x+16,view.clientWidth-w.offsetWidth-8)+'px'; w.style.top=(y+20+w.offsetHeight>view.clientHeight?y-w.offsetHeight-10:y+20)+'px';
+}
+// Going to the arrow must not make it disappear.
+renderer.domElement.addEventListener('pointerleave',e=>{ pending=null; $('who').hidden=true; if(!$('arrow').contains(e.relatedTarget)) over=null; });
+$('arrow').addEventListener('pointerleave',()=>{ over=null; });
+const shown=()=>point?.srv?point:over;   // a clicked place wins over the mouse
+
+// ---------- arrow at the edge of the screen, towards that site when it is out of view
+const cards=(q='header,.card,#povBar')=>[...document.querySelectorAll(q)].map(e=>e.getBoundingClientRect()).filter(r=>r.width&&r.height);
+const hits=(list,x,y,w,h)=>list.some(r=>x+w>r.left&&x-w<r.right&&y+h>r.top&&y-h<r.bottom);   // box of half size w, h
+const tops=(m,c)=>[0,m.userData.h*(1+(+$('scale').value-1)*THREE.MathUtils.smoothstep(c.position.distanceTo(m.userData.ant),200,600))].map(y=>new THREE.Vector3(m.position.x,m.position.y+y,m.position.z).project(c));
+function inView(m,c,list,margin){ // foot and top of the mast on the screen, not under a card
+  const w=view.clientWidth, h=view.clientHeight;
+  return tops(m,c).every(v=>{ const x=(v.x+1)/2*w, y=(1-v.y)/2*h; return v.z<1&&x>margin&&x<w-margin&&y>margin&&y<h-margin&&!hits(list,x,y,margin,margin); });
+}
+function placeArrow(){
+  const a=$('arrow'), s=fly?null:shown(), m=s?.srv.m; for(const [el,o] of labels) el.classList.toggle('srv',!!m&&o===m);
+  if(!m||pov&&m===selected){ a.hidden=true; return; }
+  const list=cards(); if(inView(m,cam,list,4)){ a.hidden=true; return; }
+  a.hidden=false; a.lastChild.textContent=`${m.userData.id} · ${km(away(m,s.at))}`; a.setAttribute('aria-label',`Show the site ${m.userData.id}`);
+  const v=m.userData.ant.clone().applyMatrix4(cam.matrixWorldInverse), n=Math.hypot(v.x,v.y)||1, dx=n>1?v.x/n:0, dy=n>1?-v.y/n:1;
+  let first=null; const W=view.clientWidth/2, H=view.clientHeight/2, hw=a.offsetWidth/2+8, hh=a.offsetHeight/2+8;
+  let at=null;   // as near the edge as the cards allow; if they fill that side, the nearest free direction
+  for(let i=0;i<36&&!at;i++){ const o=(i%2?1:-1)*Math.ceil(i/2)*10*D2R, ux=dx*Math.cos(o)-dy*Math.sin(o), uy=dx*Math.sin(o)+dy*Math.cos(o);
+    const edge=Math.min((W-hw)/Math.max(1e-6,Math.abs(ux)),(H-hh)/Math.max(1e-6,Math.abs(uy))); first??=[W+ux*edge,H+uy*edge];
+    for(let t=edge;t>edge*.3;t-=6) if(!hits(list,W+ux*t,H+uy*t,hw,hh)){ at=[W+ux*t,H+uy*t]; break; } }
+  at??=first; a.style.left=at[0]+'px'; a.style.top=at[1]+'px'; a.firstChild.style.transform=`rotate(${Math.atan2(dx,-dy)/D2R}deg)`;
+}
+// Steps back until the site is in view, looking at the chosen place all the time.
+function showBoth(){
+  const s=shown(), m=s?.srv.m; if(!m) return; if(!point) point={at:s.at,srv:s.srv};
+  closeLayers(); if(pov) exitPov(true); if(view.clientHeight<=500) $('info').style.display='none';   // small screens: the card would hide the place
+  showPoint();
+  const P=point.at, c=new THREE.PerspectiveCamera(45,cam.aspect,2,cam.far), list=cards('header,.card:not(#pt)'), d=cam.position.clone().sub(P);
+  const az0=Math.atan2(d.x,d.z), el0=THREE.MathUtils.clamp(Math.asin(d.y/Math.max(1,d.length())),25*D2R,75*D2R), from=THREE.MathUtils.clamp(d.length(),300,ctl.maxDistance); let best=null;
+  for(const turn of [0,40,-40,80,-80,130,-130,180]){ if(best) break; const az=az0+turn*D2R;   // turns around the place only if it has to
+  for(let el=el0;el<=80*D2R;el+=8*D2R) for(let r=from;r<=ctl.maxDistance;r*=1.06){
+    const cost=r*(1+(el-el0)); if(best&&cost>=best.cost) break;
+    c.position.set(P.x+Math.sin(az)*Math.cos(el)*r,P.y+Math.sin(el)*r,P.z+Math.cos(az)*Math.cos(el)*r);
+    if(c.position.y<(groundAt(c.position.x,c.position.z)??0)+60) continue;
+    c.lookAt(P); c.updateMatrixWorld(); if(inView(m,c,list,view.clientWidth<700?30:50)){ best={cost,p:c.position.clone()}; break; }
+  } }
+  if(!best) return flyTo(new THREE.Vector3(P.x,P.y+ctl.maxDistance*.8,P.z+ctl.maxDistance*.1),P);
+  flyTo(best.p,P); fly.hold=P;
+}
+$('arrow').addEventListener('click',showBoth);
+
 // ---------- click with a cell selected, in the antenna view or outside -> predicted level at that place
 let point=null, probeId=0;
 const glow=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({color:0xffb347,transparent:true,opacity:.75,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide}));
 glow.visible=false; glow.frustumCulled=false; scene.add(glow);
-function clearPoint(){ point=null; probeId++; glow.visible=false; $('pt').hidden=$('dot').hidden=true; }
+function clearPoint(){ point=null; probeId++; hoverOff(); glow.visible=false; $('pt').hidden=$('dot').hidden=true; }
 async function probe(e){
   const r=renderer.domElement.getBoundingClientRect(), id=(clearPoint(),probeId);
   ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1); ray.setFromCamera(ndc,cam);
   const hit=ray.intersectObjects(buildings.visible?[terrain,buildings]:[terrain],true)[0]; if(!hit) return;
-  point={at:hit.point.clone()}; showPoint();
+  point={at:hit.point.clone(),srv:serverAt(hit.point)}; showPoint();
   let o=hit.object; while(o&&!o.userData.index) o=o.parent; if(!o) return;
   // The index gives the first triangle and the number of triangles of each building.
   try{ o.userData.rows??=await (await fetch(assetUrl(o.userData.index))).json(); }catch(err){ return; }
@@ -642,24 +716,30 @@ function nextCell(p,l,code){
   return (gap<cov.handover.margin_db?'<b class="ho">Handover zone</b><br>':'')+`Next cell: ${name}, ${gap<.13?'same level':gap.toFixed(1)+' dB lower'}`;
 }
 function showPoint(){
-  if(!point||!cell) return; const p=point.at, s=selected.userData, at=id=>{ const l=cov?.layers.find(x=>x.id===id), c=l?codeAt(l,p.x,p.z):-1; return [l,c]; };
+  if(!point) return; const p=point.at, srv=point.srv;
+  if(!cell){ // no cell selected: only who covers the place
+    const L=x=>`<p>${x}</p>`; $('pt').innerHTML=(srv?L(`<b>${swatch(srv)}${esc(srv.m?srv.m.userData.id:srv.name)}</b>`)+(srv.m?L(`covers this place with cell ${esc(srv.name)}`)+L('Site at '+km(away(srv.m,p))):L('covers this place')):L('<b>No service computed here</b>'))+(point.building?L(point.building):'')+L('<small>Select a cell to read the level</small>'); return; }
+  const s=selected.userData, at=id=>{ const l=cov?.layers.find(x=>x.id===id), c=l?codeAt(l,p.x,p.z):-1; return [l,c]; };
   const [rl,rc]=at('rsrp'), [ql,qc]=at('sinr'), [bl,bc]=at('best_server'), [hl,hc]=at('handover'), dx=p.x-s.x, dz=p.z-s.z, d=Math.hypot(dx,dz), da=wrap(heading(dx,dz)-cell.az);
   const line=x=>`<p>${x}</p>`, best=bc>0?bl.sectors[bc-1].name:null;
   $('pt').innerHTML=line(rc>0?`<b>Predicted RSRP ${covValue(rl,rc).toFixed(1)} dBm</b>`:`<b>${rc===0?'No service computed here':'Not computed here'}</b>`)+
-    (best?line(best===cell.name?'This is the best cell here':`From the best cell: ${esc(best)}`):'')+(qc>0?line(`SINR ${covValue(ql,qc).toFixed(1)} dB`):'')+(hc>0?line(nextCell(p,hl,hc)):'')+
+    (best?line(best===cell.name?'This is the best cell here':`Covered by ${srv?swatch(srv):''}${esc(best)}`+(srv?.m?`, ${km(away(srv.m,p))} away`:'')):'')+(qc>0?line(`SINR ${covValue(ql,qc).toFixed(1)} dB`):'')+(hc>0?line(nextCell(p,hl,hc)):'')+
     line(`Distance ${d.toFixed(0)} m · azimuth offset ${da>0?'+':''}${da.toFixed(0)}°`)+(point.building?line(point.building):'')+line('<small>Outdoors, 1.5 m above ground</small>');
 }
 function placePoint(){
-  const v=point&&cell&&!fly?point.at.clone().project(cam):null, on=!!v&&v.z<1&&Math.abs(v.x)<1&&Math.abs(v.y)<1;
+  const v=point&&!fly?point.at.clone().project(cam):null, on=!!v&&v.z<1&&Math.abs(v.x)<1&&Math.abs(v.y)<1;
   $('pt').hidden=$('dot').hidden=!on; if(!on) return;
   const x=(v.x+1)/2*view.clientWidth, y=(1-v.y)/2*view.clientHeight, b=$('pt'), w=b.offsetWidth, h=b.offsetHeight;
   $('dot').style.left=x+'px'; $('dot').style.top=y+'px';
   let left=Math.max(8,Math.min(view.clientWidth-w-8,x+w+24>view.clientWidth?x-w-16:x+16)), top=Math.max(52,Math.min(view.clientHeight-h-8,y-h-14));
   const q=$('tour').hidden?null:$('tour').getBoundingClientRect();   // never under the demo card
   if(q&&left<q.right&&left+w>q.left&&top<q.bottom&&top+h>q.top){ if(q.left>w+16) left=q.left-w-8; else top=Math.min(view.clientHeight-h-8,q.bottom+8); }
+  const site=point.srv?.m;   // nor over the site that covers the place
+  if(site) for(const [l,t] of [[left,top],[x-w-16,top],[left,y+16],[x-w-16,y+16]]){ if(l<8||t+h>view.clientHeight-8) continue;
+    if(!tops(site,cam).some(u=>{ const X=(u.x+1)/2*view.clientWidth, Y=(1-u.y)/2*view.clientHeight; return u.z<1&&X>l-60&&X<l+w+60&&Y>t-10&&Y<t+h+36; })){ left=l; top=t; break; } }
   b.style.left=left+'px'; b.style.top=top+'px';
 }
-addEventListener('keydown',e=>{ if(e.key!=='Escape') return; if(!$('tour').hidden) endTour(); else exitPov(); });
+addEventListener('keydown',e=>{ if(e.key!=='Escape') return; if(!$('tour').hidden) endTour(); else if(pov) exitPov(); else clearPoint(); });
 renderer.domElement.addEventListener('wheel',e=>{ if(pov&&!fly) pov.zoom=Math.max(1,Math.min(8,pov.zoom*(e.deltaY<0?1.15:1/1.15))); },{passive:true});
 $('povAz').addEventListener('input',e=>{ pov.az=+e.target.value; });
 $('povTi').addEventListener('input',e=>{ pov.tilt=+e.target.value; });
@@ -667,8 +747,8 @@ $('povC').addEventListener('click',()=>enterPov());
 function closeLayers(){ document.body.classList.remove('lay'); $('layBtn').setAttribute('aria-expanded','false'); }
 $('layBtn').addEventListener('click',()=>$('layBtn').setAttribute('aria-expanded',document.body.classList.toggle('lay')));
 $('attr2').textContent=$('attr').textContent;
-if(matchMedia('(pointer:coarse)').matches){ $('help').textContent='One finger: move · Two fingers: zoom and rotate · Tap a site or an antenna: select · With a cell selected, tap the map: predicted RSRP'; document.querySelector('.hint').textContent='Tap the ground or a building: predicted RSRP'; }
-$('povX').addEventListener('click',exitPov);
+if(matchMedia('(pointer:coarse)').matches){ $('help').textContent='One finger: move · Two fingers: zoom and rotate · Tap a site or an antenna: select · Tap the map: the site that covers the place, and with a cell selected the predicted RSRP'; document.querySelector('.hint').textContent='Tap the ground or a building: predicted RSRP'; }
+$('povX').addEventListener('click',()=>exitPov());
 // The details file is read again every 30 s: a new KPI export shows up by itself.
 setInterval(async()=>{ if(info&&await loadInfo()) renderInfo(); },30000);
 function closeInfo(){ $('info').style.display='none'; document.body.classList.remove('sel'); selected=null; cell=null; clearPoint(); highlight(); syncPick(); }
@@ -703,6 +783,13 @@ function tourProbe(d,onBuilding){ // a click for the visitor: at d metres in fro
   }
   probe({clientX:b.left+x,clientY:b.top+y});
 }
+function farPlace(){ // a well covered place about 1 km from its site
+  const r=cov.layers.find(l=>l.id==='rsrp'), g=cov.grid; let best=null, score=1e9; if(!r) return null;
+  for(let i=0;i<r.codes.length;i+=37){ if(!r.codes[i]||covValue(r,r.codes[i])<-112) continue;
+    const at=new THREE.Vector3(g.min_e+(i%g.cols+.5)*g.res_m,0,(Math.floor(i/g.cols)+.5)*g.res_m-g.min_n-g.rows*g.res_m), srv=serverAt(at); if(!srv?.m) continue;
+    const v=Math.abs(away(srv.m,at)-1100); if(v<score){ score=v; best={at,srv}; } }
+  if(best) best.at.y=groundAt(best.at.x,best.at.z)??best.srv.m.userData.ground; return best;
+}
 function makeSteps(){
   const list=sites.children, a=list[0], c=a.userData.cells[0], far=m=>m.position.distanceTo(a.position);
   const b=list.filter(m=>far(m)>400).sort((p,q)=>far(p)-far(q))[0], has=id=>cov?.layers.some(l=>l.id===id);
@@ -713,6 +800,9 @@ function makeSteps(){
     has('handover')&&{t:'Handover zones',b:`In pink, two cells are within ${cov.handover.margin_db} dB: this is where a moving phone can change cell. Select a cell to see its neighbours.`,ring:'covBox',lay:true,go(){ tourOut(); setLayer('handover'); }},
     {t:'Read any place',b:touch?'Tap the map: position, altitude, land cover and level appear at the bottom.':'Move the mouse over the map: position, altitude, land cover and level appear at the bottom left.',ring:'hud',
       async go(run){ tourOut(); setLayer('rsrp'); if(!await landed(run)) return; const q=renderer.domElement.getBoundingClientRect(); pending={clientX:q.left+q.width/2,clientY:q.top+q.height*.6}; }},
+    has('best_server')&&{t:'Which site covers this place?',b:`${touch?'Tap the map':'Move the mouse over the map, or click to keep the answer'}: the site and cell that cover the place appear. If the site is out of view, an arrow points to it. ${press} the arrow: the camera steps back until you see both.`,
+      async go(run){ tourOut(); setLayer('best_server'); const q=farPlace(); if(!q) return; const s=q.srv.m.userData, d=away(q.srv.m,q.at), ux=(q.at.x-s.x)/d, uz=(q.at.z-s.z)/d, x=q.at.x-ux*350, z=q.at.z-uz*350;
+        flyTo(new THREE.Vector3(x,Math.max(q.at.y+330,(groundAt(x,z)??0)+100),z),q.at); if(await landed(run)){ point=q; showPoint(); } }},
     {t:'Choose a site',b:`${press} a mast on the map, or use the Site list. The camera flies to it.`,ring:'pick',go(){ exitPov(); showSite(a); }},
     {t:'Choose a cell',b:'The blue outline shows where the antenna points. The card gives its frequency, azimuth, tilt, height and served area.',ring:'info',go(){ tourCell(a,c); }},
     cov&&{t:'Level at a place',b:`With a cell selected, ${press.toLowerCase()} the ground or a building: predicted RSRP, SINR, best cell and distance. Try it yourself.`,
@@ -756,7 +846,7 @@ function stepSway(){ // a slow look to both sides, once
 // ---------- render loop
 const v3=new THREE.Vector3();
 function frame(){
-  requestAnimationFrame(frame); if(fly) stepFly(); stepSway(); if(pov) placePov(); else if(!fly) ctl.update(); scaleMasts(); placePoint(); updateHud(); renderer.render(scene,cam);
+  requestAnimationFrame(frame); if(fly) stepFly(); stepSway(); if(pov) placePov(); else if(!fly) ctl.update(); scaleMasts(); updateHud(); placePoint(); placeArrow(); renderer.render(scene,cam);
   const show=$('lyL').checked&&sites.visible, w=view.clientWidth, h=view.clientHeight;
   for(const [el,m] of labels){ v3.copy(m.position); v3.y+=m.userData.h*m.scale.y; v3.project(cam);
     const vis=show&&v3.z<1&&Math.abs(v3.x)<1.1&&Math.abs(v3.y)<1.1;
