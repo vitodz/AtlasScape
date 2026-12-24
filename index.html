@@ -154,7 +154,7 @@ body.lay #hud,body.lay #info,body.sel #hud{display:none!important}
   <input type="range" id="scale" min="1" max="20" value="6">
   <p class="note" id="siteN"></p>
   <button id="home">Overview</button>
-  <p class="note" id="help">Drag: move · Right drag: rotate · Wheel: zoom · Click a site or an antenna: select · Mouse over the map: the site that covers the place · Click: keep it, and with a cell selected read the predicted RSRP</p>
+  <p class="note" id="help">Drag: move · Right drag: rotate · Wheel: zoom · Click a site or an antenna: select · Mouse over the map: the site that covers the place · Click: keep it, its site shines, and with a cell selected read the predicted RSRP · Click an empty place: the light stops</p>
   <p class="note" id="attr2"></p>
 </section>
 <section id="hud" class="card" aria-live="polite">
@@ -255,17 +255,25 @@ function siteMesh(s){
 // One 8-bit image per layer (scripts/build_coverage_layers.py): code 0 = no service.
 let cov=null;            // coverage.json + decoded codes
 let covLayer=null;       // layer shown, or null
-const covU={covMap:{value:null},covBox:{value:new THREE.Vector4(0,0,1,1)},covMix:{value:0}};
+const covU={covMap:{value:null},covBox:{value:new THREE.Vector4(0,0,1,1)},covMix:{value:0},
+  // Area that shines: mask, brightness 0..1, start and radius of the wave (scene metres)
+  shMap:{value:null},shOn:{value:0},shFrom:{value:new THREE.Vector3()}};
 function drape(material){
   material.onBeforeCompile=sh=>{
     Object.assign(sh.uniforms,covU);
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vCovPos;')
       .replace('#include <project_vertex>','#include <project_vertex>\nvCovPos=(modelMatrix*vec4(transformed,1.0)).xz;');
     // covBox = west edge, north edge (scene z), width, height
-    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vCovPos;uniform sampler2D covMap;uniform vec4 covBox;uniform float covMix;')
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vCovPos;uniform sampler2D covMap;uniform vec4 covBox;uniform float covMix;uniform sampler2D shMap;uniform float shOn;uniform vec3 shFrom;')
       .replace('#include <color_fragment>',`#include <color_fragment>
         vec2 covUv=(vCovPos-covBox.xy)/covBox.zw;
-        if(covMix>0.0&&covUv.x>=0.0&&covUv.y>=0.0&&covUv.x<1.0&&covUv.y<1.0){vec4 c=texture2D(covMap,covUv);diffuseColor.rgb=mix(diffuseColor.rgb,c.rgb/max(c.a,0.001),c.a*covMix);}`);
+        if(covMix>0.0&&covUv.x>=0.0&&covUv.y>=0.0&&covUv.x<1.0&&covUv.y<1.0){vec4 c=texture2D(covMap,covUv);diffuseColor.rgb=mix(diffuseColor.rgb,c.rgb/max(c.a,0.001),c.a*covMix);}
+        if(shOn>0.0&&covUv.x>=0.0&&covUv.y>=0.0&&covUv.x<1.0&&covUv.y<1.0){
+          float m=texture2D(shMap,covUv).r, w=max(fwidth(m)*2.0,0.03), d=distance(vCovPos,shFrom.xy);
+          float seen=shOn*(1.0-smoothstep(shFrom.z-250.0,shFrom.z,d));
+          float inside=smoothstep(0.5-w,0.5+w,m), rim=1.0-smoothstep(0.0,w,abs(m-0.5)), halo=inside*(1.0-smoothstep(0.5,0.95,m));
+          diffuseColor.rgb*=1.0+seen*inside*0.28;
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.5),seen*max(rim,max(halo*0.4,inside*0.03)));}`);
   };
 }
 async function grayPixels(buf){
@@ -299,6 +307,29 @@ function showCoverage(id){
   if(covLayer.sectors){ const seen=new Set(covLayer.codes); items=covLayer.sectors.filter((s,i)=>seen.has(i+1)); }
   $('legend').replaceChildren(...items.map(e=>{ const li=document.createElement('li'), i=document.createElement('i');
     i.style.background=`rgb(${e.color.join()})`; li.append(i,e.label||e.name); return li; }));
+}
+// ---------- the area served by a site or a cell shines; the rest of the map does not change
+const shine={key:'',on:false,t:0,last:0};
+function shineOff(){ shine.on=false; shine.key=''; }
+function shineOn(m,c,name){ // a site, one of its cells, or a sector known by its name only
+  const l=cov?.layers.find(x=>x.sectors); if(!l) return;
+  const names=new Set(name?[name]:c?[c.name]:m.userData.cells.map(x=>x.name)), pick=l.sectors.map(s=>names.has(s.name)), key=[...names].join();
+  if(shine.on&&shine.key===key) return;
+  const {cols,rows}=cov.grid, a=new Float32Array(cols*rows); let any=false;
+  for(let i=0;i<a.length;i++) if(l.codes[i]&&pick[l.codes[i]-1]){ a[i]=1; any=true; }
+  if(!any) return shineOff();
+  // Blurred over 5 cells: the border is smooth and single points do not each get their own.
+  const blur=(from,n,len,step,jump)=>{ const to=new Float32Array(from.length);
+    for(let k=0;k<n;k++){ const o=k*jump, v=i=>from[o+Math.max(0,Math.min(len-1,i))*step]; let s=v(-2)+v(-1)+v(0)+v(1)+v(2); for(let i=0;i<len;i++){ to[o+i*step]=s/5; s+=v(i+3)-v(i-2); } } return to; };
+  const px=Uint8Array.from(blur(blur(a,rows,cols,1,cols),cols,rows,cols,1),v=>Math.round(v*255));
+  covU.shMap.value?.dispose(); const x=covU.shMap.value=new THREE.DataTexture(px,cols,rows,THREE.RedFormat); x.unpackAlignment=1; x.magFilter=x.minFilter=THREE.LinearFilter; x.needsUpdate=true;
+  covU.shFrom.value.set(m?m.userData.x:0,m?m.userData.z:0,0); covU.shOn.value=0; Object.assign(shine,{key,on:true,t:0});
+}
+function stepShine(){ // a wave leaves the site, then the light breathes slowly
+  const now=performance.now(), dt=Math.min(.05,(now-shine.last)/1000), u=covU.shOn; shine.last=now;
+  if(!shine.on){ u.value=Math.max(0,u.value-dt*3); return; }
+  shine.t+=dt; const still=calm.matches; covU.shFrom.value.z=still?1e6:300+9000*shine.t**2;
+  u.value=Math.min(u.value+dt*3,still?.85:.8+.2*Math.sin(shine.t*2.4));
 }
 function codeAt(l,x,z){ // code of a layer at a place, or -1 outside the grid
   const g=cov.grid, c=Math.floor((x-g.min_e)/g.res_m), r=Math.floor((g.min_n+g.rows*g.res_m+z)/g.res_m);
@@ -494,11 +525,11 @@ function showSite(m){
   closeLayers(); const from=selected;
   // From the antenna view, go to the same sector of the other site.
   if(pov){ const l=m.userData.cells; return showCell(m,l.find(c=>c.band===cell.band&&c.sector===cell.sector)||l[0]); }
-  selected=m; cell=null; clearPoint(); highlight(); renderInfo(); $('info').scrollTop=0;
+  selected=m; cell=null; clearPoint(); shineOn(m); highlight(); renderInfo(); $('info').scrollTop=0;
   const p=m.position, d=cam.position.clone().sub(ctl.target).setY(0); if(d.lengthSq()<1) d.set(0,0,1);
   flyTo(d.setLength(1100).add(p).setY(p.y+750),p,from!==m&&p);
 }
-function showCell(m,c){ const other=selected!==m; if(other) clearPoint(); closeLayers(); selected=m; cell=c; highlight(); renderInfo(); showPoint(); $('info').scrollTop=0; if(pov) enterPov(other); else behindCell(other); }
+function showCell(m,c){ const other=selected!==m; if(other) clearPoint(); closeLayers(); selected=m; cell=c; shineOn(m,c); highlight(); renderInfo(); showPoint(); $('info').scrollTop=0; if(pov) enterPov(other); else behindCell(other); }
 // Outside view, behind the antenna and looking along its azimuth.
 function behindCell(other){
   const s=selected.userData, x=Math.sin(cell.az*D2R), z=-Math.cos(cell.az*D2R), px=s.x-x*650, pz=s.z-z*650;
@@ -673,7 +704,7 @@ function placeArrow(){
 }
 // Steps back until the site is in view, looking at the chosen place all the time.
 function showBoth(){
-  const s=shown(), m=s?.srv.m; if(!m) return; if(!point) point={at:s.at,srv:s.srv};
+  const s=shown(), m=s?.srv.m; if(!m) return; if(!point){ point={at:s.at,srv:s.srv}; shinePoint(); }
   closeLayers(); if(pov) exitPov(true); if(view.clientHeight<=500) $('info').style.display='none';   // small screens: the card would hide the place
   showPoint();
   const P=point.at, c=new THREE.PerspectiveCamera(45,cam.aspect,2,cam.far), list=cards('header,.card:not(#pt)'), d=cam.position.clone().sub(P);
@@ -695,11 +726,15 @@ let point=null, probeId=0;
 const glow=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({color:0xffb347,transparent:true,opacity:.75,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide}));
 glow.visible=false; glow.frustumCulled=false; scene.add(glow);
 function clearPoint(){ point=null; probeId++; hoverOff(); glow.visible=false; $('pt').hidden=$('dot').hidden=true; }
+function shinePoint(){ // the site that covers the place shines; nothing there: the light goes out
+  const s=point?.srv; if(!s) return shineOff();
+  if(!(cell&&s.c===cell)) shineOn(s.m,null,s.m?null:s.name); else shineOn(s.m,cell);
+}
 async function probe(e){
   const r=renderer.domElement.getBoundingClientRect(), id=(clearPoint(),probeId);
   ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1); ray.setFromCamera(ndc,cam);
-  const hit=ray.intersectObjects(buildings.visible?[terrain,buildings]:[terrain],true)[0]; if(!hit) return;
-  point={at:hit.point.clone(),srv:serverAt(hit.point)}; showPoint();
+  const hit=ray.intersectObjects(buildings.visible?[terrain,buildings]:[terrain],true)[0]; if(!hit) return shineOff();
+  point={at:hit.point.clone(),srv:serverAt(hit.point)}; shinePoint(); showPoint();
   let o=hit.object; while(o&&!o.userData.index) o=o.parent; if(!o) return;
   // The index gives the first triangle and the number of triangles of each building.
   try{ o.userData.rows??=await (await fetch(assetUrl(o.userData.index))).json(); }catch(err){ return; }
@@ -739,7 +774,7 @@ function placePoint(){
     if(!tops(site,cam).some(u=>{ const X=(u.x+1)/2*view.clientWidth, Y=(1-u.y)/2*view.clientHeight; return u.z<1&&X>l-60&&X<l+w+60&&Y>t-10&&Y<t+h+36; })){ left=l; top=t; break; } }
   b.style.left=left+'px'; b.style.top=top+'px';
 }
-addEventListener('keydown',e=>{ if(e.key!=='Escape') return; if(!$('tour').hidden) endTour(); else if(pov) exitPov(); else clearPoint(); });
+addEventListener('keydown',e=>{ if(e.key!=='Escape') return; if(!$('tour').hidden) endTour(); else if(pov) exitPov(); else{ clearPoint(); shineOff(); } });
 renderer.domElement.addEventListener('wheel',e=>{ if(pov&&!fly) pov.zoom=Math.max(1,Math.min(8,pov.zoom*(e.deltaY<0?1.15:1/1.15))); },{passive:true});
 $('povAz').addEventListener('input',e=>{ pov.az=+e.target.value; });
 $('povTi').addEventListener('input',e=>{ pov.tilt=+e.target.value; });
@@ -747,11 +782,11 @@ $('povC').addEventListener('click',()=>enterPov());
 function closeLayers(){ document.body.classList.remove('lay'); $('layBtn').setAttribute('aria-expanded','false'); }
 $('layBtn').addEventListener('click',()=>$('layBtn').setAttribute('aria-expanded',document.body.classList.toggle('lay')));
 $('attr2').textContent=$('attr').textContent;
-if(matchMedia('(pointer:coarse)').matches){ $('help').textContent='One finger: move · Two fingers: zoom and rotate · Tap a site or an antenna: select · Tap the map: the site that covers the place, and with a cell selected the predicted RSRP'; document.querySelector('.hint').textContent='Tap the ground or a building: predicted RSRP'; }
+if(matchMedia('(pointer:coarse)').matches){ $('help').textContent='One finger: move · Two fingers: zoom and rotate · Tap a site or an antenna: select · Tap the map: the site that covers the place shines, and with a cell selected the predicted RSRP · Tap an empty place: the light stops'; document.querySelector('.hint').textContent='Tap the ground or a building: predicted RSRP'; }
 $('povX').addEventListener('click',()=>exitPov());
 // The details file is read again every 30 s: a new KPI export shows up by itself.
 setInterval(async()=>{ if(info&&await loadInfo()) renderInfo(); },30000);
-function closeInfo(){ $('info').style.display='none'; document.body.classList.remove('sel'); selected=null; cell=null; clearPoint(); highlight(); syncPick(); }
+function closeInfo(){ $('info').style.display='none'; document.body.classList.remove('sel'); selected=null; cell=null; clearPoint(); shineOff(); highlight(); syncPick(); }
 $('infoX').addEventListener('click',closeInfo);
 $('lyB').addEventListener('change',e=>buildings.visible=e.target.checked);
 $('lyS').addEventListener('change',e=>sites.visible=e.target.checked);
@@ -802,8 +837,8 @@ function makeSteps(){
       async go(run){ tourOut(); setLayer('rsrp'); if(!await landed(run)) return; const q=renderer.domElement.getBoundingClientRect(); pending={clientX:q.left+q.width/2,clientY:q.top+q.height*.6}; }},
     has('best_server')&&{t:'Which site covers this place?',b:`${touch?'Tap the map':'Move the mouse over the map, or click to keep the answer'}: the site and cell that cover the place appear. If the site is out of view, an arrow points to it. ${press} the arrow: the camera steps back until you see both.`,
       async go(run){ tourOut(); setLayer('best_server'); const q=farPlace(); if(!q) return; const s=q.srv.m.userData, d=away(q.srv.m,q.at), ux=(q.at.x-s.x)/d, uz=(q.at.z-s.z)/d, x=q.at.x-ux*350, z=q.at.z-uz*350;
-        flyTo(new THREE.Vector3(x,Math.max(q.at.y+330,(groundAt(x,z)??0)+100),z),q.at); if(await landed(run)){ point=q; showPoint(); } }},
-    {t:'Choose a site',b:`${press} a mast on the map, or use the Site list. The camera flies to it.`,ring:'pick',go(){ exitPov(); showSite(a); }},
+        flyTo(new THREE.Vector3(x,Math.max(q.at.y+330,(groundAt(x,z)??0)+100),z),q.at); if(await landed(run)){ point=q; shinePoint(); showPoint(); } }},
+    {t:'Choose a site',b:`${press} a mast on the map, or use the Site list. The camera flies to it${cov?', and the area it covers shines':''}.`,ring:'pick',go(){ exitPov(); showSite(a); }},
     {t:'Choose a cell',b:'The blue outline shows where the antenna points. The card gives its frequency, azimuth, tilt, height and served area.',ring:'info',go(){ tourCell(a,c); }},
     cov&&{t:'Level at a place',b:`With a cell selected, ${press.toLowerCase()} the ground or a building: predicted RSRP, SINR, best cell and distance. Try it yourself.`,
       async go(run){ tourCell(a,c); if(await landed(run)) tourProbe(220); }},
@@ -846,7 +881,7 @@ function stepSway(){ // a slow look to both sides, once
 // ---------- render loop
 const v3=new THREE.Vector3();
 function frame(){
-  requestAnimationFrame(frame); if(fly) stepFly(); stepSway(); if(pov) placePov(); else if(!fly) ctl.update(); scaleMasts(); updateHud(); placePoint(); placeArrow(); renderer.render(scene,cam);
+  requestAnimationFrame(frame); if(fly) stepFly(); stepShine(); stepSway(); if(pov) placePov(); else if(!fly) ctl.update(); scaleMasts(); updateHud(); placePoint(); placeArrow(); renderer.render(scene,cam);
   const show=$('lyL').checked&&sites.visible, w=view.clientWidth, h=view.clientHeight;
   for(const [el,m] of labels){ v3.copy(m.position); v3.y+=m.userData.h*m.scale.y; v3.project(cam);
     const vis=show&&v3.z<1&&Math.abs(v3.x)<1.1&&Math.abs(v3.y)<1.1;
