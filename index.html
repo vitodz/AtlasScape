@@ -856,5 +856,19 @@ start().then(()=>{ window.atlasReady=true; }).catch(err=>{ $('loadT').textConten
 frame();
 }
 </script>
+<script>
+// Visit counter of the public demo (GoatCounter: no cookies, no IP address stored).
+// Off while the code is empty, and never loaded on localhost or in another copy of this page.
+{
+  const code='atlasscape'; // CODE of https://CODE.goatcounter.com
+  if(code&&location.hostname==='vitodz.github.io'){
+    const s=document.createElement('script');
+    s.async=true; s.crossOrigin='anonymous'; s.src='https://gc.zgo.at/count.v5.js';
+    s.integrity='sha384-atnOLvQb9t+jTSipvd75X2yginT4PjVbqDdlJAmxMm+wYElFmeR6EmLP5bYeoRVQ';
+    s.dataset.goatcounter=`https://${code}.goatcounter.com/count`;
+    document.head.append(s);
+  }
+}
+</script>
 </body>
 </html>
