@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -183,11 +184,41 @@ PointPrediction predictPoint(const Sector& s, const AntennaPattern& ant, const L
     return r;
 }
 
-CoverageResult computeCoverage(const std::vector<Sector>& sectors, AntennaLibrary& antennas, const Raster* dem,
-                               const Raster* clutter, const std::map<int, ClutterClass>* clutterTable,
-                               const CoverageSettings& cfg) {
+namespace {
+
+// Pixels of the result, with what does not depend on the sectors.
+struct Grid {
+    const Raster* dem = nullptr;
+    CoverageSettings cfg;
+    GeoRef ref;
+    int zone = 31, cols = 0, rows = 0;
+    double minE = 0, minN = 0;
+    unsigned nThreads = 4;
+    std::vector<double> pixDemX, pixDemY;
+    std::vector<float> ground, clutterLoss;
+
+    double xOf(int c) const { return ref.ulx + c * ref.xdim; }
+    double yOf(int r) const { return ref.uly - r * ref.ydim; }
+
+    template <typename Fn>
+    void parallelRows(int r0, int r1, Fn&& fn) const {
+        std::atomic<int> next{r0};
+        std::vector<std::thread> pool;
+        for (unsigned t = 0; t < nThreads; ++t)
+            pool.emplace_back([&] {
+                for (int r = next++; r < r1; r = next++) fn(r);
+            });
+        for (auto& th : pool) th.join();
+    }
+};
+
+Grid makeGrid(const std::vector<Sector>& sectors, const Raster* dem, const Raster* clutter,
+              const std::map<int, ClutterClass>* clutterTable, const CoverageSettings& cfg) {
     if (sectors.empty()) throw std::runtime_error("computeCoverage: no sectors");
-    const int zone = utmZoneForLon(sectors.front().position.lon);
+    Grid g;
+    g.dem = dem;
+    g.cfg = cfg;
+    g.zone = cfg.utmZone > 0 ? cfg.utmZone : utmZoneForLon(sectors.front().position.lon);
     const double res = cfg.resolutionM;
 
     // ---- computation area (UTM)
@@ -196,163 +227,314 @@ CoverageResult computeCoverage(const std::vector<Sector>& sectors, AntennaLibrar
         minE = minN = std::numeric_limits<double>::max();
         maxE = maxN = std::numeric_limits<double>::lowest();
         for (const auto& s : sectors) {
-            const Utm u = latLonToUtm(s.position, zone);
+            const Utm u = latLonToUtm(s.position, g.zone);
             minE = std::min(minE, u.easting - cfg.maxRadiusM);
             maxE = std::max(maxE, u.easting + cfg.maxRadiusM);
             minN = std::min(minN, u.northing - cfg.maxRadiusM);
             maxN = std::max(maxN, u.northing + cfg.maxRadiusM);
         }
     }
-    minE = std::floor(minE / res) * res;
-    minN = std::floor(minN / res) * res;
-    const int cols = static_cast<int>(std::ceil((maxE - minE) / res));
-    const int rows = static_cast<int>(std::ceil((maxN - minN) / res));
-    if (cols <= 0 || rows <= 0) throw std::runtime_error("computeCoverage: empty area");
-    if (static_cast<double>(cols) * rows > 64e6) throw std::runtime_error("computeCoverage: area too large for one run");
+    g.minE = std::floor(minE / res) * res;
+    g.minN = std::floor(minN / res) * res;
+    g.cols = static_cast<int>(std::ceil((maxE - g.minE) / res));
+    g.rows = static_cast<int>(std::ceil((maxN - g.minN) / res));
+    if (g.cols <= 0 || g.rows <= 0) throw std::runtime_error("computeCoverage: empty area");
+    if (static_cast<double>(g.cols) * g.rows > 64e6)
+        throw std::runtime_error("computeCoverage: area too large for one run");
 
-    GeoRef ref;
-    ref.kind = CrsKind::Utm;
-    ref.utmZone = zone;
-    ref.utmNorth = sectors.front().position.lat >= 0;
-    ref.xdim = ref.ydim = res;
-    ref.ulx = minE + res / 2;
-    ref.uly = minN + rows * res - res / 2;
+    g.ref.kind = CrsKind::Utm;
+    g.ref.utmZone = g.zone;
+    g.ref.utmNorth = sectors.front().position.lat >= 0;
+    g.ref.xdim = g.ref.ydim = res;
+    g.ref.ulx = g.minE + res / 2;
+    g.ref.uly = g.minN + g.rows * res - res / 2;
 
-    CoverageResult out;
-    out.sectors = sectors;
-    out.bestRsrp = Raster(cols, rows, ref, kNoData);
-    out.bestRsrp.setNoData(kNoData);
-    out.pathLoss = Raster(cols, rows, ref, kNoData);
-    out.pathLoss.setNoData(kNoData);
-    out.sinr = Raster(cols, rows, ref, kNoData);
-    out.sinr.setNoData(kNoData);
-    out.bestServer = Raster(cols, rows, ref, -1.0f);
-    out.bestServer.setNoData(-1.0f);
-    out.bestServer.setPixelType(Raster::PixelType::Int16);
+    g.nThreads = cfg.threads > 0 ? static_cast<unsigned>(cfg.threads) : std::thread::hardware_concurrency();
+    if (g.nThreads == 0) g.nThreads = 4;
 
-    const size_t nPix = static_cast<size_t>(cols) * rows;
-
-    // ---- pixel positions in WGS84 and DEM native CRS (computed once)
-    std::vector<LatLon> pixLL(nPix);
-    std::vector<double> pixDemX, pixDemY;
-    std::vector<float> pixGround(nPix, 0.0f), pixClutterLoss(nPix, 0.0f);
-    if (dem) { pixDemX.resize(nPix); pixDemY.resize(nPix); }
-
-    unsigned nThreads = cfg.threads > 0 ? static_cast<unsigned>(cfg.threads) : std::thread::hardware_concurrency();
-    if (nThreads == 0) nThreads = 4;
-
-    auto parallelRows = [&](int r0, int r1, auto&& fn) {
-        std::atomic<int> next{r0};
-        std::vector<std::thread> pool;
-        for (unsigned t = 0; t < nThreads; ++t)
-            pool.emplace_back([&] {
-                for (int r = next++; r < r1; r = next++) fn(r);
-            });
-        for (auto& th : pool) th.join();
-    };
-
-    parallelRows(0, rows, [&](int r) {
-        for (int c = 0; c < cols; ++c) {
-            const size_t i = static_cast<size_t>(r) * cols + c;
-            Utm u{out.bestRsrp.xOf(c), out.bestRsrp.yOf(r), zone, ref.utmNorth};
-            pixLL[i] = utmToLatLon(u);
+    // ---- ground, clutter and position in the DEM of each pixel
+    const size_t nPix = static_cast<size_t>(g.cols) * g.rows;
+    g.ground.assign(nPix, 0.0f);
+    g.clutterLoss.assign(nPix, 0.0f);
+    if (dem) { g.pixDemX.resize(nPix); g.pixDemY.resize(nPix); }
+    g.parallelRows(0, g.rows, [&](int r) {
+        for (int c = 0; c < g.cols; ++c) {
+            const size_t i = static_cast<size_t>(r) * g.cols + c;
+            const LatLon ll = utmToLatLon(Utm{g.xOf(c), g.yOf(r), g.zone, g.ref.utmNorth});
             if (dem) {
-                dem->toNative(pixLL[i], pixDemX[i], pixDemY[i]);
-                const float g = dem->sampleBilinearNative(pixDemX[i], pixDemY[i]);
-                pixGround[i] = std::isnan(g) ? 0.0f : g;
+                dem->toNative(ll, g.pixDemX[i], g.pixDemY[i]);
+                const float h = dem->sampleBilinearNative(g.pixDemX[i], g.pixDemY[i]);
+                g.ground[i] = std::isnan(h) ? 0.0f : h;
             }
-            pixClutterLoss[i] = static_cast<float>(clutterLossAt(pixLL[i], clutter, clutterTable));
+            g.clutterLoss[i] = static_cast<float>(clutterLossAt(ll, clutter, clutterTable));
         }
     });
+    return g;
+}
 
-    // ---- accumulators
-    std::map<double, std::vector<double>> sumByFreq;  // linear mW per frequency
-    for (const auto& s : sectors)
-        if (!sumByFreq.count(s.freqMhz)) sumByFreq[s.freqMhz].assign(nPix, 0.0);
-    std::vector<float> bestPl(nPix, kNoData);
+// Path loss of one sector over the pixels within its radius (kNoData elsewhere).
+struct PathLossLayer {
+    int c0 = 0, c1 = 0, r0 = 0, r1 = 0;
+    double txE = 0, txN = 0, txTopM = 0;   // txTopM: altitude of the antenna
+    std::vector<float> loss;
+    float at(int c, int r) const { return loss[static_cast<size_t>(r - r0) * (c1 - c0) + (c - c0)]; }
+};
 
+PathLossLayer computePathLoss(const Grid& g, const Sector& s) {
+    const CoverageSettings& cfg = g.cfg;
+    const Raster* dem = g.dem;
+    const double res = cfg.resolutionM;
     const double step = cfg.profileStepM > 0 ? cfg.profileStepM : res;
+    const Utm tx = latLonToUtm(s.position, g.zone);
+    double txDemX = 0, txDemY = 0;
+    float txGround = 0.0f;
+    if (dem) {
+        dem->toNative(s.position, txDemX, txDemY);
+        const float h = dem->sampleBilinearNative(txDemX, txDemY);
+        txGround = std::isnan(h) ? 0.0f : h;
+    }
+    PathLossLayer l;
+    l.txE = tx.easting;
+    l.txN = tx.northing;
+    l.txTopM = txGround + s.heightAglM;
+    const double topN = g.minN + g.rows * res;
+    l.c0 = std::max(0, static_cast<int>((tx.easting - cfg.maxRadiusM - g.minE) / res));
+    l.c1 = std::max(l.c0, std::min(g.cols, static_cast<int>((tx.easting + cfg.maxRadiusM - g.minE) / res) + 1));
+    l.r0 = std::max(0, static_cast<int>((topN - (tx.northing + cfg.maxRadiusM)) / res));
+    l.r1 = std::max(l.r0, std::min(g.rows, static_cast<int>((topN - (tx.northing - cfg.maxRadiusM)) / res) + 1));
+    l.loss.assign(static_cast<size_t>(l.c1 - l.c0) * (l.r1 - l.r0), kNoData);
 
-    for (size_t si = 0; si < sectors.size(); ++si) {
-        const Sector& s = sectors[si];
-        const AntennaPattern& ant = antennas.get(s);
-        const Utm tx = latLonToUtm(s.position, zone);
-        double txDemX = 0, txDemY = 0;
-        float txGround = 0.0f;
-        if (dem) {
-            dem->toNative(s.position, txDemX, txDemY);
-            const float g = dem->sampleBilinearNative(txDemX, txDemY);
-            txGround = std::isnan(g) ? 0.0f : g;
-        }
-        auto& sum = sumByFreq[s.freqMhz];
+    g.parallelRows(l.r0, l.r1, [&](int r) {
+        TerrainProfile tp;
+        for (int c = l.c0; c < l.c1; ++c) {
+            const size_t i = static_cast<size_t>(r) * g.cols + c;
+            const double dx = g.xOf(c) - tx.easting;
+            const double dy = g.yOf(r) - tx.northing;
+            const double d = std::max(std::sqrt(dx * dx + dy * dy), 1.0);
+            if (d > cfg.maxRadiusM) continue;
 
-        const int c0 = std::max(0, static_cast<int>((tx.easting - cfg.maxRadiusM - minE) / res));
-        const int c1 = std::min(cols, static_cast<int>((tx.easting + cfg.maxRadiusM - minE) / res) + 1);
-        const double topN = minN + rows * res;
-        const int r0 = std::max(0, static_cast<int>((topN - (tx.northing + cfg.maxRadiusM)) / res));
-        const int r1 = std::min(rows, static_cast<int>((topN - (tx.northing - cfg.maxRadiusM)) / res) + 1);
-
-        parallelRows(r0, r1, [&](int r) {
-            TerrainProfile tp;
-            for (int c = c0; c < c1; ++c) {
-                const size_t i = static_cast<size_t>(r) * cols + c;
-                const double dx = out.bestRsrp.xOf(c) - tx.easting;
-                const double dy = out.bestRsrp.yOf(r) - tx.northing;
-                const double d = std::max(std::sqrt(dx * dx + dy * dy), 1.0);
-                if (d > cfg.maxRadiusM) continue;
-
-                LinkInput in;
-                in.distanceM = d;
-                in.freqMhz = s.freqMhz;
-                in.txGroundM = txGround;
-                in.txHeightAglM = s.heightAglM;
-                in.rxGroundM = pixGround[i];
-                in.rxHeightAglM = cfg.rxHeightM;
-                in.clutterLossDb = pixClutterLoss[i];
-                if (dem && d > 2 * step) {
-                    nativeProfile(*dem, txDemX, txDemY, pixDemX[i], pixDemY[i], d, step, tp.points);
-                    in.profileMeanGroundM = profileMeanGroundM(tp);
-                    if (cfg.diffraction) in.diffractionDb = deygoutLossDb(tp, s.heightAglM, cfg.rxHeightM, s.freqMhz);
-                }
-                const double az = std::atan2(dx, dy) * kRadToDeg;
-                const double depr =
-                    std::atan2((txGround + s.heightAglM) - (pixGround[i] + cfg.rxHeightM), d) * kRadToDeg;
-                const double gain = ant.gainTowardsDbi(az - s.azimuthDeg, depr, s.mechTiltDeg);
-                const double pl = pathLossDb(cfg.model, in, cfg.spm, cfg.hataEnv);
-                const double rsrp = s.pilotPowerDbm + gain - s.lossesDb - pl;
-                if (rsrp < cfg.minRsrpDbm) continue;
-
-                sum[i] += std::pow(10.0, rsrp / 10.0);
-                float& best = out.bestRsrp.data()[i];
-                if (best == kNoData || rsrp > best) {
-                    best = static_cast<float>(rsrp);
-                    out.bestServer.data()[i] = static_cast<float>(si);
-                    bestPl[i] = static_cast<float>(pl);
-                }
+            LinkInput in;
+            in.distanceM = d;
+            in.freqMhz = s.freqMhz;
+            in.txGroundM = txGround;
+            in.txHeightAglM = s.heightAglM;
+            in.rxGroundM = g.ground[i];
+            in.rxHeightAglM = cfg.rxHeightM;
+            in.clutterLossDb = g.clutterLoss[i];
+            if (dem && d > 2 * step) {
+                nativeProfile(*dem, txDemX, txDemY, g.pixDemX[i], g.pixDemY[i], d, step, tp.points);
+                in.profileMeanGroundM = profileMeanGroundM(tp);
+                if (cfg.diffraction) in.diffractionDb = deygoutLossDb(tp, s.heightAglM, cfg.rxHeightM, s.freqMhz);
             }
+            l.loss[static_cast<size_t>(r - l.r0) * (l.c1 - l.c0) + (c - l.c0)] =
+                static_cast<float>(pathLossDb(cfg.model, in, cfg.spm, cfg.hataEnv));
+        }
+    });
+    return l;
+}
+
+// Level of a sector in a pixel, or kNoData outside its radius.
+double sectorRsrpDbm(const Grid& g, const Sector& s, const PathLossLayer& l, const AntennaPattern& ant, int c, int r) {
+    const float pl = l.at(c, r);
+    if (pl == kNoData) return kNoData;
+    const double dx = g.xOf(c) - l.txE;
+    const double dy = g.yOf(r) - l.txN;
+    const double d = std::max(std::sqrt(dx * dx + dy * dy), 1.0);
+    const double az = std::atan2(dx, dy) * kRadToDeg;
+    const float ground = g.ground[static_cast<size_t>(r) * g.cols + c];
+    const double depr = std::atan2(l.txTopM - (ground + g.cfg.rxHeightM), d) * kRadToDeg;
+    const double gain = ant.gainTowardsDbi(az - s.azimuthDeg, depr, s.mechTiltDeg);
+    return s.pilotPowerDbm + gain - s.lossesDb - pl;
+}
+
+// Adds the sectors one by one, then gives the best server, the SINR and the statistics.
+class Accumulator {
+public:
+    Accumulator(const Grid& g, const std::vector<Sector>& sectors) : g_(g) {
+        out_.sectors = sectors;
+        for (Raster* r : {&out_.bestRsrp, &out_.pathLoss, &out_.sinr}) {
+            *r = Raster(g.cols, g.rows, g.ref, kNoData);
+            r->setNoData(kNoData);
+        }
+        out_.bestServer = Raster(g.cols, g.rows, g.ref, -1.0f);
+        out_.bestServer.setNoData(-1.0f);
+        out_.bestServer.setPixelType(Raster::PixelType::Int16);
+        for (const auto& s : sectors) sumByFreq_[s.freqMhz].resize(out_.bestRsrp.data().size(), 0.0);
+    }
+
+    void add(size_t si, const PathLossLayer& l, const AntennaPattern& ant) {
+        g_.parallelRows(l.r0, l.r1, [&](int r) { addRow(r, si, l, ant); });
+    }
+
+    // All sectors in one pass: starting threads is slow inside a large application.
+    void addAll(const std::vector<PathLossLayer>& layers, const std::vector<const AntennaPattern*>& ants) {
+        g_.parallelRows(0, g_.rows, [&](int r) {
+            for (size_t si = 0; si < layers.size(); ++si)
+                if (r >= layers[si].r0 && r < layers[si].r1) addRow(r, si, layers[si], *ants[si]);
         });
     }
 
-    // ---- SINR and statistics
-    const double noiseMw = std::pow(10.0, (-174.0 + 10.0 * std::log10(cfg.reBandwidthHz) + cfg.noiseFigureDb) / 10.0);
-    out.stats.assign(sectors.size(), {});
-    std::vector<double> rsrpSum(sectors.size(), 0.0);
-    std::vector<size_t> count(sectors.size(), 0);
-    for (size_t i = 0; i < nPix; ++i) {
-        const int si = static_cast<int>(out.bestServer.data()[i]);
-        if (si < 0) continue;
-        const double sMw = std::pow(10.0, out.bestRsrp.data()[i] / 10.0);
-        const double iMw = std::max(0.0, sumByFreq[sectors[si].freqMhz][i] - sMw) * cfg.interferenceLoad;
-        out.sinr.data()[i] = static_cast<float>(10.0 * std::log10(sMw / (iMw + noiseMw)));
-        out.pathLoss.data()[i] = bestPl[i];
-        rsrpSum[si] += out.bestRsrp.data()[i];
-        ++count[si];
+    CoverageResult finish() {
+        const CoverageSettings& cfg = g_.cfg;
+        const double noiseMw =
+            std::pow(10.0, (-174.0 + 10.0 * std::log10(cfg.reBandwidthHz) + cfg.noiseFigureDb) / 10.0);
+        const size_t n = out_.sectors.size();
+        out_.stats.assign(n, {});
+        std::vector<double> rsrpSum(n, 0.0);
+        std::vector<size_t> count(n, 0);
+        for (size_t i = 0; i < out_.bestRsrp.data().size(); ++i) {
+            const int si = static_cast<int>(out_.bestServer.data()[i]);
+            if (si < 0) continue;
+            const double sMw = std::pow(10.0, out_.bestRsrp.data()[i] / 10.0);
+            const double iMw = std::max(0.0, sumByFreq_[out_.sectors[si].freqMhz][i] - sMw) * cfg.interferenceLoad;
+            out_.sinr.data()[i] = static_cast<float>(10.0 * std::log10(sMw / (iMw + noiseMw)));
+            rsrpSum[si] += out_.bestRsrp.data()[i];
+            ++count[si];
+        }
+        for (size_t si = 0; si < n; ++si) {
+            out_.stats[si].coveredKm2 = count[si] * cfg.resolutionM * cfg.resolutionM / 1e6;
+            out_.stats[si].meanRsrpDbm = count[si] ? rsrpSum[si] / count[si] : 0.0;
+        }
+        return std::move(out_);
     }
-    for (size_t si = 0; si < sectors.size(); ++si) {
-        out.stats[si].coveredKm2 = count[si] * res * res / 1e6;
-        out.stats[si].meanRsrpDbm = count[si] ? rsrpSum[si] / count[si] : 0.0;
+
+private:
+    void addRow(int r, size_t si, const PathLossLayer& l, const AntennaPattern& ant) {
+        const Sector& s = out_.sectors[si];
+        auto& sum = sumByFreq_.at(s.freqMhz);   // linear mW
+        for (int c = l.c0; c < l.c1; ++c) {
+            const float pl = l.at(c, r);
+            if (pl == kNoData) continue;
+            const size_t i = static_cast<size_t>(r) * g_.cols + c;
+            const double rsrp = sectorRsrpDbm(g_, s, l, ant, c, r);
+            if (rsrp < g_.cfg.minRsrpDbm) continue;
+
+            sum[i] += std::pow(10.0, rsrp / 10.0);
+            // Behind two antennas of a site the levels are often equal: compared with the same
+            // precision, the first sector always wins instead of a random one.
+            const float level = static_cast<float>(rsrp);
+            float& best = out_.bestRsrp.data()[i];
+            if (best == kNoData || level > best) {
+                best = level;
+                out_.bestServer.data()[i] = static_cast<float>(si);
+                out_.pathLoss.data()[i] = pl;
+            }
+        }
     }
-    return out;
+
+    const Grid& g_;
+    CoverageResult out_;
+    std::map<double, std::vector<double>> sumByFreq_;
+};
+
+}  // namespace
+
+CoverageResult computeCoverage(const std::vector<Sector>& sectors, AntennaLibrary& antennas, const Raster* dem,
+                               const Raster* clutter, const std::map<int, ClutterClass>* clutterTable,
+                               const CoverageSettings& cfg) {
+    const Grid g = makeGrid(sectors, dem, clutter, clutterTable, cfg);
+    Accumulator acc(g, sectors);
+    for (size_t i = 0; i < sectors.size(); ++i) acc.add(i, computePathLoss(g, sectors[i]), antennas.get(sectors[i]));
+    return acc.finish();
+}
+
+// ---------------------------------------------------------------- session
+
+struct CoverageSession::Impl {
+    std::unique_ptr<Raster> dem;
+    std::vector<Sector> sectors;
+    AntennaLibrary antennas;
+    Grid grid;
+    std::vector<PathLossLayer> layers;
+};
+
+CoverageSession::CoverageSession(std::vector<Sector> sectors, const std::string& antennaDir,
+                                 std::unique_ptr<Raster> dem, const Raster* clutter,
+                                 const std::map<int, ClutterClass>* clutterTable, const CoverageSettings& cfg)
+    : impl_(new Impl) {
+    impl_->dem = std::move(dem);
+    impl_->sectors = std::move(sectors);
+    impl_->antennas = AntennaLibrary(antennaDir);
+    impl_->grid = makeGrid(impl_->sectors, impl_->dem.get(), clutter, clutterTable, cfg);
+    for (const auto& s : impl_->sectors) impl_->layers.push_back(computePathLoss(impl_->grid, s));
+}
+
+CoverageSession::~CoverageSession() = default;
+
+const std::vector<Sector>& CoverageSession::sectors() const { return impl_->sectors; }
+
+void CoverageSession::update(size_t index, const Sector& s) {
+    const Sector old = impl_->sectors.at(index);
+    impl_->antennas.get(s);   // throws here if the antenna file is wrong, before anything changes
+    impl_->sectors[index] = s;
+    if (s.position.lat != old.position.lat || s.position.lon != old.position.lon || s.heightAglM != old.heightAglM ||
+        s.freqMhz != old.freqMhz)
+        impl_->layers[index] = computePathLoss(impl_->grid, s);
+}
+
+CoverageResult CoverageSession::result() {
+    Accumulator acc(impl_->grid, impl_->sectors);
+    std::vector<const AntennaPattern*> ants;
+    for (const auto& s : impl_->sectors) ants.push_back(&impl_->antennas.get(s));
+    acc.addAll(impl_->layers, ants);
+    return acc.finish();
+}
+
+bool CoverageSession::sectorRsrp(size_t index, double easting, double northing, double& rsrpDbm) {
+    const Grid& g = impl_->grid;
+    const double res = g.cfg.resolutionM;
+    const int c = static_cast<int>(std::floor((easting - g.minE) / res));
+    const int r = static_cast<int>(std::floor((g.minN + g.rows * res - northing) / res));
+    if (index >= impl_->sectors.size()) return false;
+    const PathLossLayer& l = impl_->layers[index];
+    if (c < l.c0 || c >= l.c1 || r < l.r0 || r >= l.r1) return false;
+    const Sector& s = impl_->sectors[index];
+    const double v = sectorRsrpDbm(g, s, l, impl_->antennas.get(s), c, r);
+    if (v == kNoData) return false;
+    rsrpDbm = v;
+    return true;
+}
+
+// ---------------------------------------------------------------- options
+
+CoverageSettings settingsFromOptions(const std::map<std::string, std::string>& options) {
+    struct {
+        const std::map<std::string, std::string>& o;
+        bool has(const char* k) const { return o.count(k) > 0; }
+        std::string get(const char* k, const char* def = "") const { return has(k) ? o.at(k) : std::string(def); }
+        double num(const char* k, double def) const { return has(k) ? std::stod(o.at(k)) : def; }
+    } a{options};
+    CoverageSettings cfg;
+    cfg.model = parseModelKind(a.get("model", "spm"));
+    cfg.resolutionM = a.num("res", 25);
+    cfg.maxRadiusM = a.num("radius", 15000);
+    cfg.rxHeightM = a.num("rx-height", 1.5);
+    cfg.diffraction = !a.has("no-diffraction");
+    cfg.interferenceLoad = a.num("load", 0.5);
+    cfg.threads = static_cast<int>(a.num("threads", 0));
+    cfg.profileStepM = a.num("profile-step", 0);
+    cfg.minRsrpDbm = a.num("min-rsrp", cfg.minRsrpDbm);
+    cfg.utmZone = static_cast<int>(a.num("utm-zone", 0));
+    if (a.has("area")) {
+        char tail = 0;
+        if (std::sscanf(a.get("area").c_str(), "%lf,%lf,%lf,%lf%c", &cfg.areaMinE, &cfg.areaMinN, &cfg.areaMaxE,
+                        &cfg.areaMaxN, &tail) != 4 || cfg.areaMaxE <= cfg.areaMinE || cfg.areaMaxN <= cfg.areaMinN)
+            throw std::runtime_error("--area must be MINE,MINN,MAXE,MAXN in UTM metres");
+    }
+    // SPM coefficients (calibration). K1 is automatic unless --k1 is given.
+    if (a.has("k1")) { cfg.spm.k1 = a.num("k1", 0); cfg.spm.k1Auto = false; }
+    cfg.spm.k2 = a.num("k2", cfg.spm.k2);
+    cfg.spm.k3 = a.num("k3", cfg.spm.k3);
+    cfg.spm.k4 = a.num("k4", cfg.spm.k4);
+    cfg.spm.k5 = a.num("k5", cfg.spm.k5);
+    cfg.spm.k6 = a.num("k6", cfg.spm.k6);
+    cfg.spm.kClutter = a.num("kclutter", cfg.spm.kClutter);
+    const std::string env = a.get("hata-env", "urban");
+    if (env == "dense") cfg.hataEnv = HataEnvironment::DenseUrban;
+    else if (env == "suburban") cfg.hataEnv = HataEnvironment::Suburban;
+    else if (env == "rural") cfg.hataEnv = HataEnvironment::Rural;
+    else cfg.hataEnv = HataEnvironment::Urban;
+    return cfg;
 }
 
 }  // namespace atlasscape

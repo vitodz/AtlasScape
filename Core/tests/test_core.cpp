@@ -168,6 +168,62 @@ static void testCoverage() {
     // Two co-channel sectors: SINR is lower near the side lobes than on boresight.
     CHECK(pix(0, 2000, r.sinr) > pix(2000, 0, r.sinr));
 
+    // Explicit area, in a neighbour UTM zone: same service at the same place.
+    const Utm site30 = latLonToUtm(s1.position, 30);
+    cfg.utmZone = 30;
+    cfg.areaMinE = site30.easting - 1000; cfg.areaMaxE = site30.easting + 1000;
+    cfg.areaMinN = site30.northing + 1000; cfg.areaMaxN = site30.northing + 3000;
+    // Session: same result as a full computation, before and after turning / tilting / raising an antenna.
+    {
+        CoverageSettings sc = cfg;
+        CoverageSession session({s1, s2}, "", std::make_unique<Raster>(dem), nullptr, nullptr, sc);
+        auto same = [&](const Sector& a, const Sector& b) {
+            const CoverageResult full = computeCoverage({a, b}, lib, &dem, nullptr, nullptr, sc);
+            const CoverageResult fast = session.result();
+            return full.bestRsrp.data() == fast.bestRsrp.data() && full.sinr.data() == fast.sinr.data() &&
+                   full.bestServer.data() == fast.bestServer.data() && full.pathLoss.data() == fast.pathLoss.data();
+        };
+        CHECK(same(s1, s2));
+        const CoverageResult before = session.result();
+        Sector t = s1;
+        t.azimuthDeg += 40;
+        t.elecTiltDeg += 3;
+        session.update(0, t);
+        CHECK(same(t, s2));
+        CHECK(before.bestRsrp.data() != session.result().bestRsrp.data());
+        t.heightAglM += 10;
+        session.update(0, t);
+        CHECK(same(t, s2));
+        session.update(0, s1);
+        CHECK(same(s1, s2));
+        // One sector alone: the strongest one is the level of the map, in every pixel.
+        const CoverageResult map = session.result();
+        const GeoRef& mg = map.bestRsrp.geoRef();
+        int wrong = 0, seen = 0;
+        for (int r = 0; r < map.bestRsrp.rows(); ++r)
+            for (int c = 0; c < map.bestRsrp.cols(); ++c) {
+                const float want = map.bestRsrp.at(c, r);
+                if (want == -999.0f) continue;
+                double best = -999, v = 0;
+                for (size_t k = 0; k < 2; ++k)
+                    if (session.sectorRsrp(k, mg.ulx + c * mg.xdim, mg.uly - r * mg.ydim, v)) best = std::max(best, v);
+                ++seen;
+                wrong += std::fabs(best - want) > 1e-4;
+            }
+        CHECK(seen > 0 && wrong == 0);
+        double none = 0;
+        CHECK(!session.sectorRsrp(0, mg.ulx - 1e6, mg.uly, none));
+    }
+    CHECK(settingsFromOptions({{"res", "50"}, {"radius", "12000"}, {"area", "0,0,10,20"}}).areaMaxN == 20);
+
+    const CoverageResult w = computeCoverage({s1, s2}, lib, &dem, nullptr, nullptr, cfg);
+    CHECK(w.bestRsrp.geoRef().utmZone == 30);
+    CHECK(w.bestRsrp.cols() >= 20 && w.bestRsrp.cols() <= 21);
+    const LatLon north = utmToLatLon({site.easting, site.northing + 2000, site.zone, true});
+    double wx, wy;
+    w.bestRsrp.toNative(north, wx, wy);
+    CHECK_NEAR(w.bestRsrp.sampleNearestNative(wx, wy), pix(0, 2000, r.bestRsrp), 1.0);
+
     writeLegendPng("test_rsrp.png", r.bestRsrp, rsrpLegend());
     std::ifstream png("test_rsrp.png", std::ios::binary);
     char sig[4] = {};

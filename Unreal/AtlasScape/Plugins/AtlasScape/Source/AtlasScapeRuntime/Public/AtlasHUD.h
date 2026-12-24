@@ -19,7 +19,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") float TextScale = 1.f;
 
 	virtual void DrawHUD() override;
+	// Runs the button under this screen position. True if the click was on a button or its panel.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") bool ClickAt(FVector2D Mouse);
+	// Centre of the button with this text in the last frame (for tests).
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") bool FindButton(const FString& Text, FVector2D& Center) const;
 
 private:
+	void DrawCoverageLegend(float X, float Y, const struct FAtlasCoverageLayer& Layer);
+	struct FButton { FBox2D Box; FString Text; TFunction<void()> Run; };
+	TArray<FButton> Buttons;
+	int32 SitePage = 0;
+	float LineHeight() const;
+	// Draws a button and returns its width.
+	float DrawButton(float X, float Y, const FString& Text, bool bOn, TFunction<void()> Run, float MinWidth = 0.f);
+	void DrawPicker(class AAtlasPlayerController& PC, class AAtlasTilePack& Pack);
+	void DrawPoint(class AAtlasPlayerController& PC);
+	void DrawLobe(class AAtlasPlayerController& PC);
+	void DrawAntennaBar(class AAtlasPlayerController& PC, class AAtlasTilePack& Pack);
+	void DrawBeam(class AAtlasPlayerController& PC, class AAtlasTilePack& Pack);
 	void DrawPanel(float X, float Y, const TArray<FString>& Lines, const FLinearColor& Background);
 };

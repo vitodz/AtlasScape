@@ -1,6 +1,6 @@
 # AtlasScape
 
-Open-source 3D radio coverage planning that works offline, with a first demo on Algiers.
+Open-source 3D radio coverage planning that works offline, with demo maps of Tlemcen and Algiers.
 
 AtlasScape computes mobile network coverage over real terrain and shows sites,
 buildings and terrain in 3D. It uses only public data and does not need an online map API.
@@ -17,7 +17,8 @@ buildings and terrain in 3D. It uses only public data and does not need an onlin
 | `Core/` | Radio engine and command-line tool in C++17, no third-party dependency |
 | `scripts/` | Python tools that turn open data into offline maps |
 | `viewer/` | three.js page to inspect a map without Unreal |
-| `Unreal/AtlasScape/` | Unreal Engine 5.9 project and plugin, with an 8 x 8 km map of Algiers |
+| `Unreal/AtlasScape/` | Unreal Engine 5.9 project and plugin, with maps of Tlemcen (10 x 10 km) and Algiers (8 x 8 km) |
+| `areas/` | One small file per city |
 | `samples/` | Fictitious radio sites and the land-cover class table |
 
 ## Radio engine
@@ -39,46 +40,55 @@ cmake --build build --config Release
 
 With Visual Studio, the programs are in `build/Release/`.
 
-## Run the Algiers demo
+## Build a map of any city
+
+Each area is a small file in `areas/`. One command downloads the open data, builds the
+3D map, computes the coverage and drapes it on the map:
 
 ```bash
-pip install numpy pillow
-python scripts/fetch_copernicus_dem.py --bbox 36.60 2.85 36.85 3.25 --out Data/dem/alger_dem
-./build/atlasscape coverage --dem Data/dem/alger_dem.bil --sites samples/alger_demo/sites.csv --res 25 --radius 8000 --out Data/results/alger_demo
-python scripts/preview_coverage.py --results Data/results/alger_demo --dem Data/dem/alger_dem --sites samples/alger_demo/sites.csv --layer rsrp --out preview.png
+pip install -r scripts/requirements.txt
+python scripts/build_area.py areas/tlemcen.json
 ```
 
-The elevation data is downloaded once; the calculation then runs offline.
+For another city, copy `areas/tlemcen.json` and change the name, centre and sites file.
+The data is downloaded once; the calculation then runs offline.
+
+To use your own sites and antenna files:
+
+```bash
+python scripts/build_area.py areas/tlemcen.json --sites my_sites.csv --antennas my_antennas
+```
+
+The result goes to a `_private` folder that Git ignores. See the
+[area guide](docs/new-area.md) for the CSV columns.
 
 ## View the map in 3D
 
-**In a browser:** copy the bundled map next to the viewer, then serve the folder.
+**In a browser:** `build_area.py` installs the map in the viewer. Serve the folder:
 
 ```bash
-cp -r Unreal/AtlasScape/Content/TilePack/alger viewer/pack
-cp samples/alger_demo/sites.csv viewer/
 python -m http.server 8000 --directory viewer
 ```
 
 Open <http://localhost:8000>. The page loads three.js from a CDN, so the viewer needs internet access.
 
 **In Unreal Engine 5.9:** open `Unreal/AtlasScape/AtlasScape.uproject`, let Unreal
-compile the modules, then press Play. See the [guide in French](docs/unreal.fr.md).
+compile the modules, then press Play. Press **C** to change the coverage layer and
+**B** to show or hide buildings. The map shown at start is `PackDirectory` in
+`Config/DefaultGame.ini`. See the [Unreal guide](docs/unreal.md).
 
 ## Known limits
 
 - The model needs calibration with drive-test measurements.
 - Copernicus GLO-30 is a surface model: it includes buildings and trees, so
   diffraction can be counted twice in cities.
-- Coverage is not yet draped on the terrain in Unreal.
-- The bundled map has no roads or landmarks. The scripts to add them are in `scripts/`.
+- The bundled maps have no roads or landmarks. The scripts to add them are in `scripts/`.
 
 ## Roadmap
 
-1. Show RSRP, best server and SINR on the 3D terrain
-2. Calibrate SPM with measurements
-3. Read GeoTIFF directly in the engine
-4. Add more cities
+1. Calibrate SPM with measurements
+2. Read GeoTIFF directly in the engine
+3. Add more cities
 
 ## Contributing
 

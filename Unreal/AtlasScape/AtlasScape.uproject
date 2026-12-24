@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"EngineAssociation": "5.9",
 	"Category": "",
-	"Description": "AtlasScape - planification radio 3D (hors ligne, cible Web)",
+	"Description": "AtlasScape - 3D radio planning (offline, Web target)",
 	"Modules": [
 		{
 			"Name": "AtlasScape",

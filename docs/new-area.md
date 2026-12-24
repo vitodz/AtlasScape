@@ -1,0 +1,92 @@
+# Build a map of your city
+
+One area = one small file in `areas/`. Tlemcen and Algiers are included. For Biskra,
+Oran or anywhere else, copy a file and change the name and the centre.
+
+## 1. Prepare (once)
+
+Compile the engine (see the README), then:
+
+```bash
+pip install -r scripts/requirements.txt
+```
+
+## 2. Describe the area
+
+`areas/biskra.json`:
+
+```json
+{
+  "name": "Biskra",
+  "center": [34.850, 5.728],
+  "size_km": 10,
+  "sites": "samples/biskra/sites.csv",
+  "radius_m": 8000,
+  "resolution_m": 25
+}
+```
+
+## 3. Run
+
+```bash
+python scripts/build_area.py areas/biskra.json
+```
+
+The command downloads the terrain, land cover and buildings, builds the 3D map,
+computes the coverage and drapes it on the map. The download only happens the first
+time, and that is the only moment when internet access is needed.
+
+## 4. Use your own sites
+
+```bash
+python scripts/build_area.py areas/tlemcen.json --sites my_sites.csv --antennas my_antennas
+```
+
+The map goes to a folder ending in `_private`, which Git ignores. Keep your CSV and
+antenna files **outside the repository** too, or in `Data/`, which is also ignored.
+Warning: a packaged Unreal game contains every map of `Content/TilePack`, including
+the `_private` ones. Remove them before you share a build.
+
+The CSV has one row per sector. Files saved by Excel (`;` and decimal commas) are
+accepted. Template: `samples/tlemcen_demo/sites.csv`.
+
+| Column | Content | Required |
+|---|---|---|
+| `site`, `sector` | Site name, unique sector name | yes |
+| `lat`, `lon` | WGS84 GPS position in decimal degrees | yes |
+| `height_m` | Antenna height above ground | yes |
+| `azimuth_deg` | Azimuth, 0 = north | yes |
+| `freq_mhz` | Frequency | yes |
+| `mech_tilt_deg`, `elec_tilt_deg` | Tilts (0 if empty) | no |
+| `pilot_power_dbm` | Reference signal power per RE (15.2 if empty) | no |
+| `antenna` | `.msi` file of the antenna folder, or `default` | no |
+| `losses_db` | Cable losses (0 if empty) | no |
+
+With an `.msi` file, the electrical tilt comes from the file, not from the CSV.
+
+## 5. Add cell details (optional)
+
+With `--info my_info.json`, the viewer also shows the other bands, the PCIs and the
+KPIs. This file is only accepted together with `--sites` and stays in the private folder.
+
+```json
+{
+  "cells": [{"name": "4SITE_A_4", "site": "SITE_A", "band": "L2100", "freq_mhz": 2162.5, "pci": 209, "azimuth_deg": 20}],
+  "sites": {"SITE_A": {"name": "Downtown", "kpi": {
+    "scope": "whole site",
+    "columns": [{"label": "DL traffic", "unit": "GB/day"}],
+    "rows": [["2026-12-21", 1900.5], ["2026-12-22", 2042.1]]}}}
+}
+```
+
+Click an antenna to open the details of its cell. **View from the antenna** puts the
+camera at its height, along its azimuth and tilt. The page reads `viewer/pack/cells.json`
+again every 30 seconds: if an export replaces this file, the details are updated.
+
+## 6. See the map
+
+- **Browser:** `python -m http.server 8000 --directory viewer`, then <http://localhost:8000>.
+- **Unreal:** in `Config/DefaultGame.ini`, set `PackDirectory=TilePack/biskra`,
+  or start the game with `-AtlasPack=biskra`.
+
+The model is not calibrated: without field measurements, the levels are only indicative.

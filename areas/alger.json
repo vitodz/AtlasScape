@@ -1,0 +1,8 @@
+{
+  "name": "Algiers",
+  "center": [36.765, 3.05],
+  "size_km": 8,
+  "sites": "samples/alger_demo/sites.csv",
+  "radius_m": 8000,
+  "resolution_m": 25
+}

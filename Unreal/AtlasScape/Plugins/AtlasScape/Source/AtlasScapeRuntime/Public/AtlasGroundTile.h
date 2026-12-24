@@ -7,6 +7,9 @@
 
 class UProceduralMeshComponent;
 class UMaterialInterface;
+class UTexture2D;
+struct FAtlasCoverage;
+struct FAtlasCoverageLayer;
 
 UCLASS(NotPlaceable)
 class ATLASSCAPERUNTIME_API AAtlasGroundTile : public AActor
@@ -34,6 +37,13 @@ public:
 	void ApplyClutterLayer(int32 Code, bool bVisible, UMaterialInterface* Override);
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> MapMaterial;
 
+	// Map texture as loaded, and its PNG (kept to paint the coverage over it).
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> MapTexture;
+	TArray<uint8> MapPng;
+	// Paints a coverage layer over the map texture; Layer = nullptr: plain map.
+	void ShowCoverage(const FAtlasCoverage& Coverage, const FAtlasCoverageLayer* Layer, float Opacity);
+
 private:
 	UPROPERTY(VisibleAnywhere, Category = "AtlasScape") TObjectPtr<UProceduralMeshComponent> Mesh;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> CoverageTexture;
 };

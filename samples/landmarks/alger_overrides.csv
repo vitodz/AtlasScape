@@ -1,4 +1,4 @@
 # AtlasScape - names / heights to force on Overture objects (by overture id), for landmarks
 # the open data leaves unnamed. Height empty = keep the data or the category default.
 overture_id,name,category,height_m
-d3ba8638-b123-4a52-9d7f-66a63bfe324b,Djamaa El Djazair (Grande Mosquee d'Alger) - salle de priere,Religieux,70
+d3ba8638-b123-4a52-9d7f-66a63bfe324b,Djamaa El Djazair (Great Mosque of Algiers) - prayer hall,Religious,70

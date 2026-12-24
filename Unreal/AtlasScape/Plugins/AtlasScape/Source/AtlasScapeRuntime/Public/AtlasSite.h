@@ -22,6 +22,19 @@ struct ATLASSCAPERUNTIME_API FAtlasSector
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") float FreqMHz = 1800.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") float PilotPowerDbm = 15.2f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") FString Antenna = TEXT("default");
+	// Details from cells.json. Other bands (bSharedPanel) use the panel drawn for the same azimuth.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") FString Band;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") int32 Pci = INDEX_NONE;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") int32 SectorNumber = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") bool bSharedPanel = false;
+
+	// Values of the files, to compare with and to go back to.
+	float BaseAzimuthDeg = 0.f, BaseMechTiltDeg = 0.f, BaseElecTiltDeg = 0.f;
+	void KeepAsBase() { BaseAzimuthDeg = AzimuthDeg; BaseMechTiltDeg = MechTiltDeg; BaseElecTiltDeg = ElecTiltDeg; }
+	bool IsChanged() const { return AzimuthDeg != BaseAzimuthDeg || MechTiltDeg != BaseMechTiltDeg || ElecTiltDeg != BaseElecTiltDeg; }
+
+	float TotalTiltDeg() const { return MechTiltDeg + ElecTiltDeg; }
+	FString BandLabel() const { return Band.IsEmpty() ? FString::Printf(TEXT("%.0f MHz"), FreqMHz) : Band; }
 };
 
 UCLASS(Blueprintable)
@@ -33,6 +46,7 @@ public:
 	AAtlasSite();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") FString SiteId;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") FString DisplayName;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") double Latitude = 0.0;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") double Longitude = 0.0;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") float MastHeightM = 30.f;
@@ -51,6 +65,18 @@ public:
 	// Rebuilds the mast and panels from the current data (called automatically).
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void RebuildVisual();
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void SetSelected(bool bSelected);
+	// Colours only the panel of this sector (index in Sectors); INDEX_NONE = the whole site.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void SetSelectedSector(int32 Index);
+	// Sector drawn by a component of this actor (INDEX_NONE for the mast).
+	int32 SectorOfComponent(const UActorComponent* Component) const;
+	// Real antenna position (true mast height, whatever the visual scale).
+	UFUNCTION(BlueprintPure, Category = "AtlasScape") FVector GetAntennaWorld() const { return GetActorLocation() + FVector(0, 0, MastHeightM * 100.0); }
+
+	// Centre of the front face of the antenna of a cell, at its real size: where the camera of the antenna view stands.
+	UFUNCTION(BlueprintPure, Category = "AtlasScape") FVector GetCellEye(int32 Index) const;
+	// Enlarged from far away, real size from 200 m: the antenna seen when arriving is then where it really is.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void ScaleForCamera(const FVector& Camera);
+	UFUNCTION(BlueprintPure, Category = "AtlasScape") float GetDrawScale() const { return DrawScale > 0.f ? DrawScale : VisualScale; }
 
 	// Hook for Blueprint children (e.g. to add labels or custom meshes).
 	UFUNCTION(BlueprintImplementableEvent, Category = "AtlasScape") void OnSiteDataChanged();
@@ -60,6 +86,10 @@ public:
 private:
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Parts;
+	TArray<int32> PartSectors;   // sector of each part, INDEX_NONE for the mast
+	int32 PanelOf(int32 Index) const;   // sector whose panel is drawn for this cell
+	float DrawScale = 0.f;              // 0 = VisualScale
 	bool bIsSelected = false;
+	int32 SelectedSector = INDEX_NONE;
 	UStaticMeshComponent* AddPart(UStaticMesh* Mesh, const FTransform& Relative, const FLinearColor& Color);
 };

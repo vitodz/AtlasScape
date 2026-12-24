@@ -8,6 +8,7 @@
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
 #include "GameFramework/Actor.h"
+#include "AtlasCoverage.h"
 #include "AtlasLandmark.h"
 #include "AtlasTilePack.generated.h"
 
@@ -18,6 +19,13 @@ class AAtlasGroundTile;
 class AAtlasRoadLayer;
 class AAtlasBuildingTile;
 class AAtlasLandmark;
+class FAtlasRadioSession;
+struct FAtlasRadioAntenna;
+struct FAtlasRadioResult;
+
+// Which calculation is shown once an antenna has been changed.
+UENUM(BlueprintType)
+enum class EAtlasCompare : uint8 { After, Before, Difference };
 
 USTRUCT(BlueprintType)
 struct ATLASSCAPERUNTIME_API FAtlasClutterLayer
@@ -45,7 +53,7 @@ struct ATLASSCAPERUNTIME_API FAtlasLandmarkCategory
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") FLinearColor Color = FLinearColor::White;
 };
 
-UCLASS()
+UCLASS(Config = Game)
 class ATLASSCAPERUNTIME_API AAtlasTilePack : public AActor
 {
 	GENERATED_BODY()
@@ -53,8 +61,9 @@ class ATLASSCAPERUNTIME_API AAtlasTilePack : public AActor
 public:
 	AAtlasTilePack();
 
-	// Folder of the tile pack, relative to the project's Content folder.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") FString PackDirectory = TEXT("TilePack/alger");
+	// Folder of the tile pack, relative to the project's Content folder. The default is set in
+	// Config/DefaultGame.ini; the command line -AtlasPack=<name> has priority.
+	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") FString PackDirectory = TEXT("TilePack/tlemcen");
 	// Optional: base URL used when a file is not found on disk (e.g. http://localhost:8080/alger/).
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") FString BaseUrl;
 	// Sites CSV, relative to PackDirectory (AtlasScape format, see samples/alger_demo/sites.csv).
@@ -85,6 +94,54 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Clutter") void ApplyClutterLayers();
 	// Every class shown with the map texture again.
 	UFUNCTION(CallInEditor, Category = "AtlasScape|Clutter") void ResetClutterLayers();
+
+	// Radio coverage draped on the ground (coverage/ folder of the pack): "rsrp", "sinr", "best_server"; empty = off.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape|Coverage") FString CoverageLayer = TEXT("rsrp");
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape|Coverage", meta = (ClampMin = "0", ClampMax = "1")) float CoverageOpacity = 0.7f;
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") void SetCoverageLayer(const FString& Id);
+	// Next layer of the pack, then off.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") void CycleCoverageLayer();
+	// Value of the layer shown under a world position, as text ("-93.5 dBm", a sector name...). Empty if no layer is shown.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") FString CoverageTextAt(const FVector& World) const;
+	// Best-server area (km2) and mean RSRP of a sector in the computed coverage. False if it was not computed.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") bool ServedArea(const FString& SectorName, float& AreaKm2, float& MeanRsrpDbm) const;
+	// Layer shown now, or nullptr.
+	const FAtlasCoverageLayer* GetActiveCoverage() const;
+
+	// ---- new calculation when an antenna is turned or tilted (coverage/compute.json of the pack)
+	// True if the coverage of this sector can be computed again.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") bool CanCompute(const FString& SectorName) const;
+	// Loads the calculation data in the background, so that the first change is quick.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") void PrepareCompute();
+	// Changes the antenna of a cell and computes the coverage again in the background.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") void SetAntenna(AAtlasSite* Site, int32 Sector, float AzimuthDeg, float MechTiltDeg, float ElecTiltDeg);
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") void SetCompare(EAtlasCompare Mode);
+	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") EAtlasCompare GetCompare() const { return Compare; }
+	// True once a new calculation differs from the one of the pack.
+	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") bool HasNewCoverage() const { return bNewCoverage; }
+	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") bool IsComputing() const { return bComputing; }
+	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") FString GetComputeError() const { return ComputeError; }
+	// Computed levels under a world position (dBm, dB) and the best cell there. bBefore: with the antennas of the pack.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") bool LevelsAt(const FVector& World, bool bBefore, float& RsrpDbm, float& SinrDb, FString& BestCell) const;
+	// Level of one cell alone there, whatever the best one is. False if it is not known (band not computed, or busy).
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") bool CellRsrpAt(const FString& SectorName, const FVector& World, float& RsrpDbm) const;
+	// Seconds of the last calculation.
+	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") float GetComputeSeconds() const { return ComputeSeconds; }
+	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") int32 GetCoverageVersion() const { return CoverageVersion; }
+	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") bool IsRepainting() const { return RepaintQueue.Num() > 0; }
+	// Best-server area of a sector and area with at least -115 dBm, before and after (km2).
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") bool CompareAreas(const FString& SectorName, float& CellBefore, float& CellAfter, float& MapBefore, float& MapAfter) const;
+	// Number of cells of the grid whose value differs from the coverage of the pack (for tests).
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") int32 CountChangedPixels(const FString& LayerId) const;
+	// Keeps the azimuth and tilt of every changed cell for the next time (Saved/AtlasScape/<pack>_antennas.csv).
+	// The files of the pack are not changed, so "before" and "undo" still work. -AtlasSettings=<file> uses another file.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") bool SaveAntennas();
+	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") bool HasUnsavedAntennas() const;
+	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") FString GetSaveError() const { return SaveError; }
+	bool HasCoverage() const { return Coverage.Layers.Num() > 0; }
+
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void SetBuildingsVisible(bool bVisible);
+	UFUNCTION(BlueprintPure, Category = "AtlasScape") bool AreBuildingsVisible() const { return bBuildingsVisible; }
 
 	// Editor: GPS / altitude / clutter under the mouse in the level viewport (top left).
 	UPROPERTY(EditAnywhere, Category = "AtlasScape|Editor") bool bShowCursorInfoInEditor = true;
@@ -132,6 +189,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AtlasScape") TArray<AAtlasRoadLayer*> GetRoadLayers() const;
 	UFUNCTION(BlueprintPure, Category = "AtlasScape") TArray<AAtlasBuildingTile*> GetBuildingTiles() const;
 	UFUNCTION(BlueprintPure, Category = "AtlasScape") FVector GetPackCenterWorld() const;
+	// Largest side of the map, in metres.
+	UFUNCTION(BlueprintPure, Category = "AtlasScape") double GetPackSizeM() const;
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -200,8 +259,33 @@ private:
 	bool IsEditorPreviewWorld() const;
 	void OnGeoref(const TArray<uint8>& Bytes);
 	void OnClutter(const TArray<uint8>& Bytes);
+	void OnCoverageIndex(const TArray<uint8>& Bytes);
+	void ApplyCoverage();
+	FAtlasCoverage Coverage;
+	FAtlasCoverage BaseCoverage;            // the one of the pack ("before")
+	FAtlasCoverageLayer DifferenceLayer;
+	EAtlasCompare Compare = EAtlasCompare::After;
+	void UpdateDifference();
+	// Ground tiles to paint again, a few per frame, the closest to the camera first.
+	UPROPERTY(Transient) TArray<TObjectPtr<AAtlasGroundTile>> RepaintQueue;
+	void RepaintSome();
+	TMap<FString, FString> ComputeOptions;
+	TSharedPtr<FAtlasRadioSession, ESPMode::ThreadSafe> Radio;
+	bool bComputing = false, bComputeAgain = false, bNewCoverage = false;
+	FString ComputeError;
+	float ComputeSeconds = 0.f;
+	int32 CoverageVersion = 0, LoadSerial = 0;
+	TMap<FString, FVector3f> SavedAntennas;   // cell -> azimuth, mechanical tilt, electrical tilt
+	FString SaveError;
+	FString SettingsPath() const;
+	void LoadAntennas();
+	void StartCompute();
+	void OnComputed(const FAtlasRadioResult& Result, bool bChanged);
+	static bool ServedAreaIn(const FAtlasCoverage& In, const FString& SectorName, float& AreaKm2, float& MeanRsrpDbm);
+	bool bBuildingsVisible = true;
 	void OnTileFile(const FPendingFile& File, const TArray<uint8>& Bytes);
 	void OnSites(const TArray<uint8>& Bytes);
+	void OnCells(const TArray<uint8>& Bytes);
 	UMaterialInterface* ResolveMaterial(UMaterialInterface* Explicit, const TCHAR* DefaultPath) const;
 	// Local metres (east, north) of a world position, relative to the pack origin.
 	void WorldToLocalM(const FVector& World, double& E, double& N) const;

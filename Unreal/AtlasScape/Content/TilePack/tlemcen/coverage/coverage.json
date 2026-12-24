@@ -1,0 +1,301 @@
+{
+ "format": "AtlasScape coverage 1",
+ "grid": {
+  "min_e": -5022.258347756113,
+  "min_n": -5014.868310056161,
+  "res_m": 25.0,
+  "cols": 401,
+  "rows": 401,
+  "row0": "north"
+ },
+ "layers": [
+  {
+   "id": "rsrp",
+   "file": "coverage/rsrp.png",
+   "label": "RSRP level",
+   "unit": "dBm",
+   "offset": -150.5,
+   "scale": 0.5,
+   "legend": [
+    {
+     "min": -75,
+     "color": [
+      0,
+      97,
+      0
+     ],
+     "label": ">= -75 dBm"
+    },
+    {
+     "min": -85,
+     "color": [
+      0,
+      170,
+      0
+     ],
+     "label": "-85 .. -75 dBm"
+    },
+    {
+     "min": -95,
+     "color": [
+      170,
+      220,
+      0
+     ],
+     "label": "-95 .. -85 dBm"
+    },
+    {
+     "min": -105,
+     "color": [
+      255,
+      200,
+      0
+     ],
+     "label": "-105 .. -95 dBm"
+    },
+    {
+     "min": -115,
+     "color": [
+      255,
+      110,
+      0
+     ],
+     "label": "-115 .. -105 dBm"
+    },
+    {
+     "min": -125,
+     "color": [
+      220,
+      0,
+      0
+     ],
+     "label": "-125 .. -115 dBm"
+    },
+    {
+     "min": -1000,
+     "color": [
+      120,
+      0,
+      60
+     ],
+     "label": "< -125 dBm"
+    }
+   ]
+  },
+  {
+   "id": "sinr",
+   "file": "coverage/sinr.png",
+   "label": "SINR ratio",
+   "unit": "dB",
+   "offset": -30.25,
+   "scale": 0.25,
+   "legend": [
+    {
+     "min": 20,
+     "color": [
+      0,
+      97,
+      0
+     ],
+     "label": ">= 20 dB"
+    },
+    {
+     "min": 13,
+     "color": [
+      0,
+      170,
+      0
+     ],
+     "label": "13 .. 20 dB"
+    },
+    {
+     "min": 5,
+     "color": [
+      170,
+      220,
+      0
+     ],
+     "label": "5 .. 13 dB"
+    },
+    {
+     "min": 0,
+     "color": [
+      255,
+      200,
+      0
+     ],
+     "label": "0 .. 5 dB"
+    },
+    {
+     "min": -3,
+     "color": [
+      255,
+      110,
+      0
+     ],
+     "label": "-3 .. 0 dB"
+    },
+    {
+     "min": -1000,
+     "color": [
+      220,
+      0,
+      0
+     ],
+     "label": "< -3 dB"
+    }
+   ]
+  },
+  {
+   "id": "best_server",
+   "file": "coverage/best_server.png",
+   "label": "Best server",
+   "sectors": [
+    {
+     "name": "TLM_DEMO_1_1",
+     "color": [
+      242,
+      60,
+      60
+     ]
+    },
+    {
+     "name": "TLM_DEMO_1_2",
+     "color": [
+      60,
+      242,
+      113
+     ]
+    },
+    {
+     "name": "TLM_DEMO_1_3",
+     "color": [
+      166,
+      60,
+      242
+     ]
+    },
+    {
+     "name": "TLM_DEMO_2_1",
+     "color": [
+      242,
+      219,
+      60
+     ]
+    },
+    {
+     "name": "TLM_DEMO_2_2",
+     "color": [
+      60,
+      211,
+      242
+     ]
+    },
+    {
+     "name": "TLM_DEMO_2_3",
+     "color": [
+      242,
+      60,
+      158
+     ]
+    },
+    {
+     "name": "TLM_DEMO_3_1",
+     "color": [
+      105,
+      242,
+      60
+     ]
+    },
+    {
+     "name": "TLM_DEMO_3_2",
+     "color": [
+      68,
+      60,
+      242
+     ]
+    },
+    {
+     "name": "TLM_DEMO_3_3",
+     "color": [
+      242,
+      121,
+      60
+     ]
+    },
+    {
+     "name": "TLM_DEMO_4_1",
+     "color": [
+      60,
+      242,
+      174
+     ]
+    },
+    {
+     "name": "TLM_DEMO_4_2",
+     "color": [
+      227,
+      60,
+      242
+     ]
+    },
+    {
+     "name": "TLM_DEMO_4_3",
+     "color": [
+      204,
+      242,
+      60
+     ]
+    },
+    {
+     "name": "TLM_DEMO_5_1",
+     "color": [
+      60,
+      151,
+      242
+     ]
+    },
+    {
+     "name": "TLM_DEMO_5_2",
+     "color": [
+      242,
+      60,
+      98
+     ]
+    },
+    {
+     "name": "TLM_DEMO_5_3",
+     "color": [
+      60,
+      242,
+      76
+     ]
+    },
+    {
+     "name": "TLM_DEMO_6_1",
+     "color": [
+      129,
+      60,
+      242
+     ]
+    },
+    {
+     "name": "TLM_DEMO_6_2",
+     "color": [
+      242,
+      182,
+      60
+     ]
+    },
+    {
+     "name": "TLM_DEMO_6_3",
+     "color": [
+      60,
+      242,
+      235
+     ]
+    }
+   ]
+  }
+ ]
+}
