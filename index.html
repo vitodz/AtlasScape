@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AtlasScape 3D</title>
+<meta name="claude:search" content="3D radio planning viewer: terrain, base map and grey-box buildings of a city, navigated like an ordinary map. Latitude, longitude, altitude and land cover are shown under the mouse; radio sites with masts and oriented antennas can be clicked. Looks like a Google Earth or Atoll 3D view.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e8f0f8);--sky:#4fb3e8;--acc:#ff7a1a;--panel:light-dark(#ffffffee,#0b1726ee);--line:light-dark(#10223a22,#e8f0f822)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow:hidden}
+header{position:absolute;inset:0 0 auto 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;background:var(--sky);color:#fff;z-index:3}
+header h1{font:600 22px/1.05 Outfit,Inter,sans-serif;margin:0}
+header p{margin:0;font-size:13px;opacity:.95}
+#view{position:absolute;inset:0}
+canvas{display:block}
+.card{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;z-index:2;backdrop-filter:blur(6px)}
+#hud{left:12px;bottom:12px;font-variant-numeric:tabular-nums;min-width:240px}
+#hud dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0}
+#hud dt{opacity:.7}#hud dd{margin:0;font-weight:600}
+#layers{right:12px;top:64px;width:230px;max-height:calc(100% - 90px);overflow:auto}
+#layers h2,#info h2{font:600 15px/1.2 Outfit,Inter,sans-serif;margin:0 0 6px}
+label{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc)}
+input[type=range]{width:100%;accent-color:var(--acc)}
+button{font:600 14px Inter,sans-serif;min-height:40px;padding:0 14px;border-radius:8px;border:0;background:var(--acc);color:#fff;cursor:pointer;width:100%;margin-top:6px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+#pick{left:12px;top:64px;width:300px;display:grid;grid-template-columns:1fr 1.3fr;gap:6px 8px;z-index:3}
+#pick label{min-height:0;font-size:12px;opacity:.75}
+#pick button{grid-column:1/-1;margin:0}
+#info{left:12px;top:190px;width:300px;max-height:calc(100% - 396px);overflow:auto;display:none}
+#info table{width:100%;border-collapse:collapse;font-size:13px}
+#info th,#info td{text-align:start;padding:3px 4px;border-bottom:1px solid var(--line)}
+#info .x{position:absolute;right:6px;top:4px;width:36px;min-height:36px;margin:0;background:none;color:var(--ink);font-size:20px}
+#info h3{font:600 13px/1.2 Inter,sans-serif;margin:10px 0 4px}
+.cells{display:flex;flex-wrap:wrap;gap:4px}
+.cells button{width:auto;min-height:32px;margin:0;padding:0 9px;font-size:13px;background:none;color:var(--ink);border:1px solid var(--line)}
+.cells button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+#pov{position:absolute;inset:0;z-index:2;pointer-events:none}
+#pov .lobe{position:absolute;border:2px dashed var(--acc);border-radius:6px}
+#pov .lobe b{position:absolute;left:0;bottom:100%;font-size:12px;background:var(--acc);color:#fff;padding:2px 6px;border-radius:4px 4px 0 0;white-space:nowrap}
+#pov .bar{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:94%;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;pointer-events:auto;font-variant-numeric:tabular-nums}
+#pov .bar button{width:auto;margin:0}
+#pov .bar label{gap:6px;min-height:0;cursor:default}
+#pov .bar input{width:150px}
+#pov .bar b{display:inline-block;min-width:44px}
+body.pov #hud,body.pov #layers,body.pov #info,body.pov .lbl{display:none!important}
+#attr{position:absolute;right:12px;bottom:4px;font-size:11px;opacity:.75;z-index:1;text-align:end;max-width:60%}
+#load{position:absolute;inset:0;display:grid;place-items:center;z-index:4;background:var(--bg)}
+#load div{width:min(420px,86vw)}
+#bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:8px}
+#bar i{display:block;height:100%;width:0;background:var(--acc)}
+.lbl{position:absolute;z-index:1;transform:translate(-50%,-130%);background:#10223a;color:#fff;font:600 12px Inter,sans-serif;padding:4px 8px;border:0;border-radius:4px;white-space:nowrap;cursor:pointer;width:auto;min-height:0;margin:0}
+.lbl.sel{background:var(--acc)}
+select{font:inherit;width:100%;min-height:36px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 8px}
+select:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+#legend{list-style:none;margin:6px 0 0;padding:0;max-height:180px;overflow:auto;font-size:12px}
+#legend li{display:flex;align-items:center;gap:8px;padding:1px 0}
+#legend i{width:16px;height:12px;border-radius:2px;flex:none}
+.note{font-size:12px;opacity:.75;margin:6px 0 0}
+@media(max-width:700px){#layers{top:auto;bottom:150px;width:200px}#pick{top:84px;right:12px;width:auto}#info{top:auto;bottom:12px;right:12px;width:auto;max-height:32%}body.sel #layers,body.sel #hud{display:none}#hud{min-width:0;right:12px}#attr{display:none}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="view"></div>
+<header><h1 id="title">AtlasScape</h1><p>Terrain, buildings, sites and radio coverage.<span id="demo" hidden> Fictitious demo sites.</span></p></header>
+<section id="pick" class="card" hidden>
+  <label for="pSite">Site</label><label for="pCell">Cell</label>
+  <select id="pSite"></select><select id="pCell" disabled></select>
+  <button id="povGo" disabled>View from the antenna</button>
+</section>
+<section id="layers" class="card">
+  <h2>Layers</h2>
+  <div id="covBox" hidden>
+    <label for="cov">Radio coverage</label>
+    <select id="cov"><option value="">None</option></select>
+    <div id="covOpt">
+      <label for="covO">Opacity: <b id="covOV">70%</b></label>
+      <input type="range" id="covO" min="10" max="100" value="70">
+      <ul id="legend"></ul>
+      <p class="note">Model not calibrated</p>
+    </div>
+  </div>
+  <label><input type="checkbox" id="lyB" checked> Buildings (grey boxes)</label>
+  <label><input type="checkbox" id="lyS" checked> Radio sites</label>
+  <label><input type="checkbox" id="lyL" checked> Site names</label>
+  <label for="scale">Mast size: <b id="scaleV">×6</b></label>
+  <input type="range" id="scale" min="1" max="20" value="6">
+  <p class="note" id="siteN"></p>
+  <button id="home">Overview</button>
+  <p class="note">Drag: move · Right drag: rotate · Wheel: zoom · Click a site or an antenna: select</p>
+</section>
+<section id="hud" class="card" aria-live="polite">
+  <dl>
+    <dt>Latitude</dt><dd id="hLat">—</dd>
+    <dt>Longitude</dt><dd id="hLon">—</dd>
+    <dt>Altitude</dt><dd id="hAlt">—</dd>
+    <dt>Clutter</dt><dd id="hClu">—</dd>
+    <dt>UTM</dt><dd id="hUtm">—</dd>
+    <dt class="cov" hidden id="hCovT"></dt><dd class="cov" hidden id="hCov">—</dd>
+  </dl>
+</section>
+<section id="info" class="card"><button class="x" id="infoX" aria-label="Close">×</button><h2 id="infoT"></h2><div id="infoB"></div></section>
+<div id="pov" hidden><div class="lobe" id="lobe"><b>Main lobe 65° × 10°</b></div>
+  <div class="bar"><label>Azimuth <input type="range" id="povAz" min="0" max="359" step="1"><b id="povA"></b></label>
+  <label>Tilt <input type="range" id="povTi" min="-60" max="85" step="0.5"><b id="povT"></b></label>
+  <button id="povC">Recentre</button><button id="povX">Leave the view</button></div></div>
+<div id="attr">Terrain: Copernicus DEM GLO-30 · Land cover: ESA WorldCover 2021 (CC-BY 4.0) · Buildings: © OpenStreetMap contributors, Overture Maps Foundation (ODbL)</div>
+<div id="load"><div><b>Loading the 3D map…</b><div id="bar"><i></i></div><p class="note" id="loadT">Preparing</p></div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {MapControls} from 'three/addons/controls/MapControls.js';
+{
+const $ = id => document.getElementById(id);
+
+// ---------- WGS84 <-> UTM (same formulas as AtlasScape Core)
+const A=6378137, F=1/298.257223563, K0=0.9996, E2=F*(2-F), EP2=E2/(1-E2), D2R=Math.PI/180;
+const cm = z => (-183+6*z)*D2R;
+function arc(p){const e4=E2*E2,e6=e4*E2;return A*((1-E2/4-3*e4/64-5*e6/256)*p-(3*E2/8+3*e4/32+45*e6/1024)*Math.sin(2*p)+(15*e4/256+45*e6/1024)*Math.sin(4*p)-(35*e6/3072)*Math.sin(6*p));}
+function toUtm(lat,lon,zone){const p=lat*D2R,s=Math.sin(p),c=Math.cos(p),t=Math.tan(p),N=A/Math.sqrt(1-E2*s*s),T=t*t,C=EP2*c*c,a=c*(lon*D2R-cm(zone));
+  return [500000+K0*N*(a+(1-T+C)*a**3/6+(5-18*T+T*T+72*C-58*EP2)*a**5/120),
+          K0*(arc(p)+N*t*(a*a/2+(5-T+9*C+4*C*C)*a**4/24+(61-58*T+T*T+600*C-330*EP2)*a**6/720))];}
+function toLatLon(e,n,zone){const x=e-500000,e4=E2*E2,e6=e4*E2,mu=n/K0/(A*(1-E2/4-3*e4/64-5*e6/256)),e1=(1-Math.sqrt(1-E2))/(1+Math.sqrt(1-E2));
+  const p1=mu+(3*e1/2-27*e1**3/32)*Math.sin(2*mu)+(21*e1*e1/16-55*e1**4/32)*Math.sin(4*mu)+(151*e1**3/96)*Math.sin(6*mu)+(1097*e1**4/512)*Math.sin(8*mu);
+  const s=Math.sin(p1),c=Math.cos(p1),t=Math.tan(p1),C1=EP2*c*c,T1=t*t,N1=A/Math.sqrt(1-E2*s*s),R1=A*(1-E2)/(1-E2*s*s)**1.5,D=x/(N1*K0);
+  return [(p1-(N1*t/R1)*(D*D/2-(5+3*T1+10*C1-4*C1*C1-9*EP2)*D**4/24+(61+90*T1+298*C1+45*T1*T1-252*EP2-3*C1*C1)*D**6/720))/D2R,
+          cm(zone)/D2R+((D-(1+2*T1+C1)*D**3/6+(5-2*C1+28*T1-3*C1*C1+8*EP2+24*T1*T1)*D**5/120)/c)/D2R];}
+
+// ---------- scene
+const view=$('view');
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(view.clientWidth,view.clientHeight);
+view.appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0xcfe6f5);
+scene.fog=new THREE.Fog(0xcfe6f5,9000,22000);
+scene.add(new THREE.HemisphereLight(0xffffff,0x8a8f99,2.4));
+const sun=new THREE.DirectionalLight(0xffffff,1.6);sun.position.set(-1,2.2,1.2);scene.add(sun);
+const cam=new THREE.PerspectiveCamera(45,view.clientWidth/view.clientHeight,2,60000);
+const ctl=new MapControls(cam,renderer.domElement);
+ctl.maxPolarAngle=Math.PI*0.47;ctl.minDistance=40;ctl.maxDistance=20000;ctl.enableDamping=true;ctl.screenSpacePanning=false;
+addEventListener('resize',()=>{cam.aspect=view.clientWidth/view.clientHeight;cam.updateProjectionMatrix();renderer.setSize(view.clientWidth,view.clientHeight);});
+
+const terrain=new THREE.Group(), buildings=new THREE.Group(), sites=new THREE.Group();
+scene.add(terrain,buildings,sites);
+let geo, clu=null;
+
+// ---------- loading with real progress
+let recv=0, done=0, total=0;
+function progress(msg){ $('bar').firstElementChild.style.width=(total?100*done/total:0)+'%'; $('loadT').textContent=msg||`${done}/${total} files · ${(recv/1048576).toFixed(1)} MB received`; }
+async function fetchBuf(url){
+  const r=await fetch(url); if(!r.ok) throw new Error(url+': '+r.status);
+  const rd=r.body.getReader(), parts=[]; let n=0;
+  for(;;){const {done:d,value}=await rd.read(); if(d)break; parts.push(value); n+=value.length; recv+=value.length; progress();}
+  const out=new Uint8Array(n); let o=0; for(const p of parts){out.set(p,o);o+=p.length;}
+  done++; progress(); return out.buffer;
+}
+const loader=new GLTFLoader();
+const parse=buf=>new Promise((ok,ko)=>loader.parse(buf,'',g=>ok(g.scene),ko));
+
+function siteMesh(s){
+  const g=new THREE.Group();
+  const mast=new THREE.Mesh(new THREE.CylinderGeometry(0.35,0.6,s.h,8),new THREE.MeshStandardMaterial({color:0x10223a}));
+  mast.position.y=s.h/2; g.add(mast);
+  for(const c of s.cells){
+    if(c.extra) continue;            // other bands share the panel of their sector
+    const pm=new THREE.MeshStandardMaterial({color:0xff7a1a});
+    const arm=new THREE.Group(); arm.userData={cell:c,pm}; arm.rotation.y=-c.az*D2R; arm.position.y=s.h-1.2;
+    const p=new THREE.Mesh(new THREE.BoxGeometry(0.4,2.4,0.2),pm);
+    p.position.set(0,0,-1.1); p.rotation.x=-(c.mt+c.et)*D2R; arm.add(p);
+    // beam hint: a thin translucent wedge showing the azimuth
+    const beam=new THREE.Mesh(new THREE.ConeGeometry(2.2,14,3,1,true),new THREE.MeshBasicMaterial({color:0xff7a1a,transparent:true,opacity:.25,side:THREE.DoubleSide,depthWrite:false}));
+    beam.rotation.x=-Math.PI/2; beam.position.set(0,0,-8.2); arm.add(beam);
+    g.add(arm);
+  }
+  g.userData=s; return g;
+}
+
+// ---------- radio coverage, draped on the terrain and the buildings
+// One 8-bit image per layer (scripts/build_coverage_layers.py): code 0 = no service.
+let cov=null;            // coverage.json + decoded codes
+let covLayer=null;       // layer shown, or null
+const covU={covMap:{value:null},covBox:{value:new THREE.Vector4(0,0,1,1)},covMix:{value:0}};
+function drape(material){
+  material.onBeforeCompile=sh=>{
+    Object.assign(sh.uniforms,covU);
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vCovPos;')
+      .replace('#include <project_vertex>','#include <project_vertex>\nvCovPos=(modelMatrix*vec4(transformed,1.0)).xz;');
+    // covBox = west edge, north edge (scene z), width, height
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vCovPos;uniform sampler2D covMap;uniform vec4 covBox;uniform float covMix;')
+      .replace('#include <color_fragment>',`#include <color_fragment>
+        vec2 covUv=(vCovPos-covBox.xy)/covBox.zw;
+        if(covMix>0.0&&covUv.x>=0.0&&covUv.y>=0.0&&covUv.x<1.0&&covUv.y<1.0){vec4 c=texture2D(covMap,covUv);diffuseColor.rgb=mix(diffuseColor.rgb,c.rgb,c.a*covMix);}`);
+  };
+}
+async function grayPixels(buf){
+  const bmp=await createImageBitmap(new Blob([buf]),{colorSpaceConversion:'none',premultiplyAlpha:'none'});
+  const cv=new OffscreenCanvas(bmp.width,bmp.height), cx=cv.getContext('2d'); cx.drawImage(bmp,0,0);
+  const d=cx.getImageData(0,0,bmp.width,bmp.height).data, out=new Uint8Array(bmp.width*bmp.height);
+  for(let i=0;i<out.length;i++) out[i]=d[i*4];
+  return out;
+}
+const covValue=(l,code)=>l.offset+code*l.scale;
+function covEntry(l,code){ // legend entry of a code
+  if(!code) return null;
+  return l.sectors?l.sectors[code-1]:l.legend.find(e=>covValue(l,code)>=e.min);
+}
+function covTexture(l){
+  if(l.tex) return l.tex;
+  const g=cov.grid, lut=Array.from({length:256},(_,c)=>covEntry(l,c)?.color), px=new Uint8Array(g.cols*g.rows*4);
+  for(let i=0;i<l.codes.length;i++){ const c=lut[l.codes[i]]; if(c){px[i*4]=c[0];px[i*4+1]=c[1];px[i*4+2]=c[2];px[i*4+3]=255;} }
+  const t=new THREE.DataTexture(px,g.cols,g.rows,THREE.RGBAFormat); t.colorSpace=THREE.SRGBColorSpace;
+  t.needsUpdate=true; return l.tex=t;   // row 0 = north, like covUv.y=0
+}
+function showCoverage(id){
+  covLayer=cov?.layers.find(l=>l.id===id)||null;
+  $('covOpt').hidden=!covLayer; for(const k of ['hCovT','hCov']) $(k).hidden=!covLayer;
+  covU.covMix.value=covLayer?$('covO').value/100:0; $('covOV').textContent=$('covO').value+'%';
+  if(!covLayer) return;
+  covU.covMap.value=covTexture(covLayer); $('hCovT').textContent=covLayer.id==='best_server'?'Server':covLayer.id.toUpperCase(); $('hCov').textContent='—';
+  let items=covLayer.legend;
+  if(covLayer.sectors){ const seen=new Set(covLayer.codes); items=covLayer.sectors.filter((s,i)=>seen.has(i+1)); }
+  $('legend').replaceChildren(...items.map(e=>{ const li=document.createElement('li'), i=document.createElement('i');
+    i.style.background=`rgb(${e.color.join()})`; li.append(i,e.label||e.name); return li; }));
+}
+function coverageAt(x,z){
+  const g=cov.grid, c=Math.floor((x-g.min_e)/g.res_m), r=Math.floor((g.min_n+g.rows*g.res_m+z)/g.res_m);
+  if(c<0||r<0||c>=g.cols||r>=g.rows) return '—';
+  const code=covLayer.codes[r*g.cols+c]; if(!code) return 'No service';
+  return covLayer.sectors?covLayer.sectors[code-1].name:covValue(covLayer,code).toFixed(1)+' '+covLayer.unit;
+}
+
+const labels=[];
+async function start(){
+  geo=await (await fetch('pack/georef.json')).json();
+  if(geo.name){ $('title').textContent='AtlasScape · '+geo.name; document.title='AtlasScape — '+geo.name+' 3D'; }
+  $('demo').hidden=!geo.demo_sites;
+  // Optional index of hosted copies (published page); locally files come from pack/.
+  let hosted={};
+  try{ const r=await fetch('assets.json'); if(r.ok) hosted=await r.json(); }catch(e){}
+  const url=f=>hosted[f]||('pack/'+f);
+  const zone=geo.projection.zone, e0=geo.projection.origin_easting, n0=geo.projection.origin_northing;
+  const files=[]; for(const t of geo.tiles){ files.push(['t',t.terrain]); if(t.buildings) files.push(['b',t.buildings]); }
+  total=files.length+(geo.clutter?1:0)+1; // coverage layers are added when their index is read
+  // sites
+  let csv='';
+  try{ const r=await fetch(url('sites.csv')); if(r.ok) csv=await r.text(); }catch(e){}
+  done++; progress();
+  if(geo.clutter){
+    clu=await grayPixels(await fetchBuf(url(geo.clutter.file)));
+  }
+  if(geo.coverage){
+    try{
+      cov=await (await fetch(url(geo.coverage))).json();
+      total+=cov.layers.length;
+      for(const l of cov.layers){ l.codes=await grayPixels(await fetchBuf(url(l.file))); $('cov').add(new Option(l.label,l.id)); }
+      const g=cov.grid; covU.covBox.value.set(g.min_e,-(g.min_n+g.rows*g.res_m),g.cols*g.res_m,g.rows*g.res_m);
+      $('covBox').hidden=false; $('cov').value=cov.layers[0].id; showCoverage($('cov').value);
+    }catch(e){ console.warn('Coverage ignored:',e); cov=null; showCoverage(''); }
+  }
+  // terrain first (needed to set the sites on the ground), then buildings, 4 at a time
+  const queue=files.slice().sort((a,b)=>a[0]===b[0]?0:a[0]==='t'?-1:1);
+  async function worker(){ while(queue.length){ const [k,f]=queue.shift(); const s=await parse(await fetchBuf(url(f)));
+    s.traverse(o=>{ if(o.isMesh){ o.material.roughness=1; o.material.metalness=0; if(k==='b'){o.material.color.set(0xd7d9de);} drape(o.material); }});
+    (k==='t'?terrain:buildings).add(s); } }
+  await Promise.all([worker(),worker(),worker(),worker()]);
+
+  // sites from CSV, placed on the terrain
+  const rows=csv.split(/\r?\n/).filter(l=>l&&!l.startsWith('#')).map(l=>l.split(/[;,]/).map(x=>x.trim()));
+  const hd=(rows.shift()||[]).map(h=>h.toLowerCase()), col=n=>hd.indexOf(n);
+  const bySite=new Map();
+  for(const r of rows){ const id=r[col('site')]; if(!id)continue;
+    const s=bySite.get(id)||{id,lat:+r[col('lat')],lon:+r[col('lon')],h:+r[col('height_m')]||30,cells:[]};
+    s.cells.push({name:r[col('sector')],az:+r[col('azimuth_deg')]||0,mt:+r[col('mech_tilt_deg')]||0,et:+r[col('elec_tilt_deg')]||0,f:r[col('freq_mhz')],p:r[col('pilot_power_dbm')],ant:r[col('antenna')]});
+    bySite.set(id,s); }
+  // Optional details: other bands, PCI and KPIs (cells.json)
+  if(await loadInfo()) for(const c of info.cells||[]){
+    const s=bySite.get(c.site); if(!s) continue;
+    const known=s.cells.find(k=>k.name===c.name);
+    const like=s.cells.find(k=>!k.extra&&k.az===c.azimuth_deg)||s.cells[0];
+    if(known) Object.assign(known,{band:c.band,pci:c.pci,sector:c.sector});
+    else s.cells.push({name:c.name,az:c.azimuth_deg,mt:c.mech_tilt_deg??like.mt,et:c.elec_tilt_deg??like.et,f:c.freq_mhz,band:c.band,pci:c.pci,sector:c.sector,panel:like,extra:true});
+  }
+  const ray=new THREE.Raycaster(); let outside=0;
+  for(const s of bySite.values()){
+    const [e,n]=toUtm(s.lat,s.lon,zone); s.x=e-e0; s.z=-(n-n0);
+    ray.set(new THREE.Vector3(s.x,5000,s.z),new THREE.Vector3(0,-1,0));
+    const hit=ray.intersectObject(terrain,true)[0];
+    if(!hit){ outside++; continue; }  // site outside the loaded map area
+    s.ground=hit.point.y;
+    const m=siteMesh(s); m.position.set(s.x,s.ground,s.z); sites.add(m);
+    const el=document.createElement('button'); el.className='lbl'; el.textContent=s.id; el.addEventListener('click',()=>showSite(m)); view.appendChild(el); labels.push([el,m]);
+  }
+  $('siteN').textContent=`${sites.children.length} site(s) on the map`+(outside?`, ${outside} outside the area`:'');
+  fillPick(); applyScale(); home(); $('load').remove();
+}
+
+function applyScale(){ const k=+$('scale').value; $('scaleV').textContent='×'+k; for(const m of sites.children) m.scale.setScalar(k); }
+function home(){
+  // Large maps: step back in proportion to their size.
+  const span=Math.max(...geo.tiles.map(t=>t.min_e+t.size_m))-Math.min(...geo.tiles.map(t=>t.min_e)), k=Math.max(1,span/10000);
+  scene.fog.near=9000*k; scene.fog.far=22000*k; ctl.maxDistance=20000*k; cam.far=60000*k; cam.updateProjectionMatrix();
+  cam.position.set(-3200*k,geo.origin_wgs84.alt_m+4200*k,5200*k); ctl.target.set(0,geo.origin_wgs84.alt_m,-600); ctl.update(); fly=null; }
+
+// ---------- HUD under the mouse
+const ray=new THREE.Raycaster(), ndc=new THREE.Vector2(); let pending=null;
+renderer.domElement.addEventListener('pointermove',e=>{pending=e;});
+function updateHud(){
+  if(!pending||!geo) return; const e=pending; pending=null;
+  const r=renderer.domElement.getBoundingClientRect();
+  ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1); ray.setFromCamera(ndc,cam);
+  const hit=ray.intersectObject(terrain,true)[0];
+  if(!hit){ for(const k of ['hLat','hLon','hAlt','hClu','hUtm','hCov']) $(k).textContent='—'; return; }
+  const E=geo.projection.origin_easting+hit.point.x, N=geo.projection.origin_northing-hit.point.z;
+  const [lat,lon]=toLatLon(E,N,geo.projection.zone);
+  $('hLat').textContent=lat.toFixed(6)+'°'; $('hLon').textContent=lon.toFixed(6)+'°';
+  $('hAlt').textContent=hit.point.y.toFixed(1)+' m';
+  $('hUtm').textContent=`${geo.projection.zone}N ${E.toFixed(0)} E · ${N.toFixed(0)} N`;
+  let c='—';
+  if(clu){ const g=geo.clutter, ci=Math.floor((hit.point.x-g.min_e)/g.res_m), ri=Math.floor((g.min_n+g.rows*g.res_m-(-hit.point.z))/g.res_m);
+    if(ci>=0&&ri>=0&&ci<g.cols&&ri<g.rows){ const v=clu[ri*g.cols+ci]; c=(g.classes[v]||'?')+' ('+v+')'; } }
+  $('hClu').textContent=c;
+  if(covLayer) $('hCov').textContent=coverageAt(hit.point.x,hit.point.z);
+  pointFromCell(hit.point);
+}
+
+// ---------- click a site -> details
+let selected=null;
+let downAt=[0,0];
+renderer.domElement.addEventListener('pointerdown',e=>{ downAt=[e.clientX,e.clientY]; });
+renderer.domElement.addEventListener('click',e=>{
+  if(pov||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>5) return;   // end of a drag
+  const r=renderer.domElement.getBoundingClientRect();
+  ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1); ray.setFromCamera(ndc,cam);
+  const hit=sites.visible&&ray.intersectObject(sites,true)[0]; if(!hit) return;
+  let o=hit.object, c=null; while(o.parent!==sites){ c=c||o.userData.cell; o=o.parent; }
+  if(c) showCell(o,c); else showSite(o);
+});
+let cell=null, info=null, infoText='';
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const fmt=v=>v==null?'—':(+v).toLocaleString('en-GB',{maximumFractionDigits:2});
+async function loadInfo(){ // true if the details changed
+  try{ const r=await fetch('pack/cells.json',{cache:'no-store'}); if(!r.ok) return false;
+    const t=await r.text(); if(t===infoText) return false; info=JSON.parse(t); infoText=t; return true;
+  }catch(e){ console.warn('cells.json ignored:',e); return false; }
+}
+function cellButtons(s){
+  const bands=new Map(); for(const c of s.cells){ const b=c.band||(c.f?c.f+' MHz':'Cells'); bands.set(b,[...(bands.get(b)||[]),c]); }
+  return [...bands].map(([b,l])=>`<h3>${esc(b)}</h3><div class="cells">${l.map(c=>`<button data-c="${s.cells.indexOf(c)}" aria-pressed="${c===cell}">${esc(c.name)}</button>`).join('')}</div>`).join('');
+}
+function kpiTable(s){
+  const k=info?.sites?.[s.id]?.kpi; if(!k?.rows?.length) return '';
+  const last=k.rows[k.rows.length-1], mean=i=>{ const v=k.rows.map(r=>r[i]).filter(x=>x!=null); return v.length?v.reduce((a,b)=>a+b,0)/v.length:null; };
+  const day=last[0];
+  return `<p class="note">${esc(k.scope)}</p><table><tr><th></th><th>${esc(day)}</th><th>Mean, ${k.rows.length} days</th></tr>${
+    k.columns.map((c,i)=>`<tr><td>${esc(c.label)}</td><td>${fmt(last[i+1])} ${esc(c.unit)}</td><td>${fmt(mean(i+1))}</td></tr>`).join('')}</table>`;
+}
+function servedBy(name){ // best-server area of a cell and its mean level
+  const b=cov?.layers.find(l=>l.sectors), r=cov?.layers.find(l=>l.id==='rsrp'); if(!b||!r) return null;
+  const k=b.sectors.findIndex(x=>x.name===name)+1; if(!k) return null;
+  let n=0,t=0; for(let i=0;i<b.codes.length;i++) if(b.codes[i]===k){ n++; t+=covValue(r,r.codes[i]); }
+  return {km2:n*cov.grid.res_m**2/1e6, mean:n?t/n:null};
+}
+function renderInfo(){
+  if(!selected) return; const s=selected.userData, c=cell, name=info?.sites?.[s.id]?.name;
+  $('infoT').textContent=c?c.name:s.id;
+  let h=`<p class="note">${c?esc(s.id)+' · ':''}${name?esc(name)+' · ':''}${s.lat.toFixed(5)}°, ${s.lon.toFixed(5)}° · ground ${s.ground.toFixed(0)} m</p>`;
+  if(c){
+    const v=servedBy(c.name), row=(a,b)=>`<tr><td>${a}</td><td>${b}</td></tr>`;
+    h+=`<table>${
+      (c.band?row('Band',esc(c.band)):'')+row('DL frequency',esc(c.f)+' MHz')+(c.pci!=null?row('PCI',esc(c.pci)):'')+
+      row('Azimuth',esc(c.az)+'°')+row('Tilt (mech. + elec.)',`${esc(c.mt)}° + ${esc(c.et)}°`)+row('Height',esc(s.h)+' m')+
+      (v?row('Served area (computed)',fmt(v.km2)+' km²')+row('Mean RSRP (computed)',fmt(v.mean)+' dBm'):row('Coverage','not computed for this band'))}</table>
+     <h3>Under the mouse</h3><table>${row('Distance','<span id="pD">—</span>')+row("Azimuth offset",'<span id="pA">—</span>')+row('Vertical offset from the beam','<span id="pV">—</span>')}</table>`;
+  }
+  const k=kpiTable(s);
+  $('infoB').innerHTML=h+(c?'':cellButtons(s))+(k?`<details><summary>KPI</summary>${k}</details>`:'');
+  $('info').style.display='block'; document.body.classList.add('sel');
+  for(const b of $('infoB').querySelectorAll('[data-c]')) b.addEventListener('click',()=>showCell(selected,s.cells[+b.dataset.c]));
+  syncPick();
+}
+function showSite(m){
+  // From the antenna view, go to the same sector of the other site.
+  if(pov){ const l=m.userData.cells; return showCell(m,l.find(c=>c.band===cell.band&&c.sector===cell.sector)||l[0]); }
+  selected=m; cell=null; highlight(); renderInfo(); $('info').scrollTop=0;
+  const p=m.position, d=cam.position.clone().sub(ctl.target).setY(0); if(d.lengthSq()<1) d.set(0,0,1);
+  flyTo(d.setLength(1100).add(p).setY(p.y+750),p);
+}
+function showCell(m,c){ selected=m; cell=c; highlight(); renderInfo(); $('info').scrollTop=0; if(pov) enterPov(); else behindCell(); }
+// Outside view, behind the antenna and looking along its azimuth.
+function behindCell(){
+  const s=selected.userData, x=Math.sin(cell.az*D2R), z=-Math.cos(cell.az*D2R), px=s.x-x*650, pz=s.z-z*650;
+  flyTo(new THREE.Vector3(px,Math.max(s.ground+420,(groundAt(px,pz)??0)+80),pz),new THREE.Vector3(s.x+x*350,s.ground,s.z+z*350));
+}
+let fly=null;
+function flyTo(p,t){ fly={t0:performance.now(),p0:cam.position.clone(),q0:ctl.target.clone(),p,t:t.clone()}; }
+function stepFly(){
+  const k=Math.min(1,(performance.now()-fly.t0)/800), e=k*k*(3-2*k);
+  cam.position.lerpVectors(fly.p0,fly.p,e); ctl.target.lerpVectors(fly.q0,fly.t,e); if(k===1) fly=null;
+}
+for(const n of ['pointerdown','wheel']) renderer.domElement.addEventListener(n,()=>{ fly=null; },{capture:true,passive:true});
+
+// ---------- site and cell lists, always visible
+function fillPick(){
+  $('pSite').replaceChildren(new Option('Choose…',''),...sites.children.map((m,i)=>{ const n=info?.sites?.[m.userData.id]?.name; return new Option(m.userData.id+(n?' · '+n:''),i); }));
+  $('pick').hidden=!sites.children.length;
+}
+function syncPick(){
+  const i=sites.children.indexOf(selected), s=selected?.userData; $('pSite').value=i<0?'':i;
+  const groups=new Map(); (s?.cells||[]).forEach((c,k)=>{ const b=c.band||(c.f?c.f+' MHz':'Cells'); if(!groups.has(b)){ const g=document.createElement('optgroup'); g.label=b; groups.set(b,g); } groups.get(b).append(new Option(`${c.name} · ${c.az}°`,k)); });
+  $('pCell').replaceChildren(new Option('Choose…',''),...groups.values()); $('pCell').value=cell?s.cells.indexOf(cell):'';
+  $('pCell').disabled=!s; $('povGo').disabled=!cell; $('povGo').hidden=!!pov;
+}
+$('pSite').addEventListener('change',e=>{ if(e.target.value!=='') showSite(sites.children[+e.target.value]); else syncPick(); });
+$('pCell').addEventListener('change',e=>{ if(e.target.value!=='') showCell(selected,selected.userData.cells[+e.target.value]); else if(pov) syncPick(); else showSite(selected); });
+$('povGo').addEventListener('click',()=>enterPov());
+
+// Selected cell: its panel turns blue and its 65° beam is drawn on the ground (1.5 km).
+const fan=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x0a5bd8,depthTest:false,transparent:true}));
+fan.visible=false; fan.renderOrder=5; fan.frustumCulled=false; scene.add(fan);
+const down=new THREE.Raycaster();
+function groundAt(x,z){ down.set(new THREE.Vector3(x,9000,z),new THREE.Vector3(0,-1,0)); return down.intersectObject(terrain,true)[0]?.point.y??null; }
+function highlight(){
+  for(const m of sites.children) for(const a of m.children) if(a.userData.pm) a.userData.pm.color.set(m===selected&&cell&&(a.userData.cell===cell||a.userData.cell===cell.panel)?0x0a5bd8:0xff7a1a);
+  fan.visible=!!cell; if(!cell) return;
+  const s=selected.userData, pts=[], add=(d,az)=>{ const x=s.x+d*Math.sin(az*D2R), z=s.z-d*Math.cos(az*D2R); pts.push(new THREE.Vector3(x,(groundAt(x,z)??s.ground)+4,z)); };
+  for(let d=0;d<1500;d+=75) add(d,cell.az-32.5);
+  for(let a=-32.5;a<=32.5;a+=2.5) add(1500,cell.az+a);
+  for(let d=1500;d>=0;d-=75) add(d,cell.az+32.5);
+  fan.geometry.dispose(); fan.geometry=new THREE.BufferGeometry().setFromPoints(pts);
+}
+const wrap=a=>((a+180)%360+360)%360-180;
+function pointFromCell(p){
+  if(!cell||!$('pD')) return; const s=selected.userData, dx=p.x-s.x, dz=p.z-s.z, d=Math.hypot(dx,dz);
+  const da=wrap(Math.atan2(dx,-dz)/D2R-cell.az), dep=Math.atan2(s.ground+ +s.h-p.y-1.5,d)/D2R-(cell.mt+cell.et);
+  $('pD').textContent=d<1000?d.toFixed(0)+' m':(d/1000).toFixed(2)+' km';
+  $('pA').textContent=(da>0?'+':'')+da.toFixed(0)+'°'+(Math.abs(da)<=32.5?' (in the lobe)':'');
+  $('pV').textContent=Math.abs(dep).toFixed(1)+'° '+(dep>0?'below':'above');
+}
+
+// ---------- camera at the antenna, along its azimuth and tilt
+let pov=null;
+function enterPov(){
+  fly=null; if(!pov) pov={fov:cam.fov,zoom:1};
+  Object.assign(pov,{az:cell.az,tilt:cell.mt+cell.et,zoom:1}); ctl.enabled=false; fan.visible=false;
+  for(const m of sites.children) m.visible=m!==selected;
+  document.body.classList.add('pov'); $('pov').hidden=false; syncPick();
+}
+function exitPov(){
+  if(!pov) return; const f=pov.fov; pov=null;
+  cam.fov=f; cam.updateProjectionMatrix(); ctl.enabled=true; behindCell(); cam.position.copy(fly.p); ctl.target.copy(fly.t); fly=null; ctl.update();
+  for(const m of sites.children) m.visible=true;
+  fan.visible=!!cell; document.body.classList.remove('pov'); $('pov').hidden=true; syncPick();
+}
+function placePov(){
+  const s=selected.userData, w=view.clientWidth, h=view.clientHeight;
+  // A little wider than the 65° beam, whatever the shape of the window.
+  const fov=Math.min(80,2*Math.atan(Math.tan(40*D2R)*h/w)/D2R)/pov.zoom; if(Math.abs(cam.fov-fov)>.01){ cam.fov=fov; cam.updateProjectionMatrix(); }
+  const dir=(az,t)=>new THREE.Vector3(Math.sin(az*D2R)*Math.cos(t*D2R),-Math.sin(t*D2R),-Math.cos(az*D2R)*Math.cos(t*D2R));
+  cam.position.set(s.x,s.ground+ +s.h,s.z); cam.lookAt(dir(pov.az,pov.tilt).add(cam.position)); cam.updateMatrixWorld();
+  const az=Math.round((pov.az%360+360)%360)%360; $('povA').textContent=az+'°'; $('povAz').value=az; $('povT').textContent=pov.tilt.toFixed(1)+'°'; $('povTi').value=pov.tilt;
+  // Main lobe (-3 dB) of the cell, fixed in the scene while the camera turns.
+  const T=cell.mt+cell.et, P=[[-32.5,0],[32.5,0],[0,-5],[0,5]].map(([a,t])=>dir(cell.az+a,T+t).add(cam.position).project(cam)), L=$('lobe').style;
+  const front=Math.abs(wrap(pov.az-cell.az))<55; L.display=front?'block':'none';
+  if(front){ const X=v=>(v+1)/2*w, Y=v=>(1-v)/2*h; const x0=Math.max(2,X(P[0].x)), x1=Math.min(w-2,X(P[1].x)); L.left=x0+'px'; L.width=Math.max(0,x1-x0)+'px'; L.top=Y(P[2].y)+'px'; L.height=Math.max(0,Y(P[3].y)-Y(P[2].y))+'px'; }
+}
+let turn=null;
+renderer.domElement.addEventListener('pointerdown',e=>{ if(pov) turn=[e.clientX,e.clientY]; });
+addEventListener('pointermove',e=>{ if(!pov||!turn) return; const k=cam.fov/view.clientHeight;
+  pov.az-=(e.clientX-turn[0])*k; pov.tilt=Math.max(-60,Math.min(85,pov.tilt-(e.clientY-turn[1])*k)); turn=[e.clientX,e.clientY]; });
+addEventListener('pointerup',()=>{ turn=null; });
+addEventListener('keydown',e=>{ if(e.key==='Escape') exitPov(); });
+renderer.domElement.addEventListener('wheel',e=>{ if(pov) pov.zoom=Math.max(1,Math.min(8,pov.zoom*(e.deltaY<0?1.15:1/1.15))); },{passive:true});
+$('povAz').addEventListener('input',e=>{ pov.az=+e.target.value; });
+$('povTi').addEventListener('input',e=>{ pov.tilt=+e.target.value; });
+$('povC').addEventListener('click',()=>enterPov());
+$('povX').addEventListener('click',exitPov);
+// The details file is read again every 30 s: a new KPI export shows up by itself.
+setInterval(async()=>{ if(info&&await loadInfo()) renderInfo(); },30000);
+$('infoX').addEventListener('click',()=>{ $('info').style.display='none'; document.body.classList.remove('sel'); selected=null; cell=null; highlight(); syncPick(); });
+$('lyB').addEventListener('change',e=>buildings.visible=e.target.checked);
+$('lyS').addEventListener('change',e=>sites.visible=e.target.checked);
+$('lyL').addEventListener('change',()=>{});
+$('scale').addEventListener('input',applyScale);
+$('cov').addEventListener('change',e=>showCoverage(e.target.value));
+$('covO').addEventListener('input',()=>showCoverage($('cov').value));
+$('home').addEventListener('click',home);
+
+// ---------- render loop
+const v3=new THREE.Vector3();
+function frame(){
+  requestAnimationFrame(frame); if(pov) placePov(); else { if(fly) stepFly(); ctl.update(); } updateHud(); renderer.render(scene,cam);
+  const show=$('lyL').checked&&sites.visible, w=view.clientWidth, h=view.clientHeight;
+  for(const [el,m] of labels){ v3.copy(m.position); v3.y+=m.userData.h*m.scale.y; v3.project(cam);
+    const vis=show&&v3.z<1&&Math.abs(v3.x)<1.1&&Math.abs(v3.y)<1.1;
+    el.style.display=vis?'block':'none'; if(vis){ el.style.left=((v3.x+1)/2*w)+'px'; el.style.top=((1-v3.y)/2*h)+'px'; el.classList.toggle('sel',m===selected);} }
+}
+start().then(()=>{ window.atlasReady=true; }).catch(err=>{ $('loadT').textContent='Error: '+err.message; console.error(err); });
+frame();
+}
+</script>
+</body>
+</html>
