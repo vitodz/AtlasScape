@@ -51,7 +51,7 @@ Click **Play**. You should see:
 | W / A / S / D or arrows | Move |
 | Q / E | Turn |
 | Home | Overview |
-| C | Next coverage layer (RSRP, SINR, best server, none) |
+| C | Next coverage layer (RSRP, SINR, best server, handover zones, none) |
 | B | Show or hide the buildings |
 | Click a site or an antenna | Select the site or the cell |
 | V | Enter or leave the view from the antenna |
@@ -130,7 +130,7 @@ To adjust the map, place it in the level yourself: **Place Actors**, search for
 |---|---|
 | `PackDirectory` | Tile pack folder under `Content`; the default is in `Config/DefaultGame.ini` |
 | `SitesFile` | Sites CSV file, in that folder |
-| `CoverageLayer` | Coverage shown: `rsrp`, `sinr`, `best_server`, or empty |
+| `CoverageLayer` | Coverage shown: `rsrp`, `sinr`, `best_server`, `handover`, or empty |
 | `CoverageOpacity` | Coverage opacity, from 0 to 1 |
 | `bLoadBuildings`, `bLoadSites` | Turn the layers on or off |
 | `SiteClass` | A **Blueprint child of AtlasSite**, to give the sites your own 3D models |

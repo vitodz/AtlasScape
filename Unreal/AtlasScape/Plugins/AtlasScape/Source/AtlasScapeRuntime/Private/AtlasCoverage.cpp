@@ -24,6 +24,7 @@ FString FAtlasCoverageLayer::Describe(uint8 Code) const
 	if (bDifference) { return Code ? FString::Printf(TEXT("%+.1f %s"), Offset + Code * Scale, *Unit) : FString(TEXT("less than 1 dB")); }
 	const FAtlasCoverageEntry* Entry = EntryFor(Code);
 	if (!Entry) { return TEXT("No service"); }
+	if (Id == TEXT("handover") && Code == 255) { return TEXT("No other cell"); }
 	return bSectors ? Entry->Label : FString::Printf(TEXT("%.1f %s"), Offset + Code * Scale, *Unit);
 }
 
@@ -108,7 +109,8 @@ bool FAtlasCoverage::SetResult(const FAtlasRadioResult& R, double OriginE, doubl
 	if (FMath::Abs(Dc - C0) > 0.01 || FMath::Abs(Dr - R0) > 0.01 || C0 < 0 || R0 < 0 || C0 + Cols > R.Cols || R0 + Rows > R.Rows) { return false; }
 	for (FAtlasCoverageLayer& L : Layers)
 	{
-		const TArray<float>* Values = L.Id == TEXT("rsrp") ? &R.Rsrp : L.Id == TEXT("sinr") ? &R.Sinr : nullptr;
+		const TArray<float>* Values = L.Id == TEXT("rsrp") ? &R.Rsrp : L.Id == TEXT("sinr") ? &R.Sinr
+			: L.Id == TEXT("handover") ? &R.Handover : nullptr;
 		if (!Values && !L.bSectors) { continue; }
 		TArray<uint8> Codes;
 		Codes.SetNumUninitialized(Cols * Rows);

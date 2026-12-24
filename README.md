@@ -18,6 +18,8 @@ button starts a short guided tour. All sites in it are fictitious.
 ## What you can do
 
 - Fly over a city in 3D with its terrain, buildings and predicted coverage (RSRP, SINR, best server)
+- Point at any place to see which site covers it; an arrow leads to the site when it is out of view
+- See the handover zones, where two cells are within 3 dB, and the neighbours of each cell
 - Select a site and a cell, then click the ground or a building to read the predicted level there
 - Stand in place of an antenna, with its real height, azimuth and tilt, and see what it sees
 - In Unreal: change the azimuth or tilt, get the coverage computed again, and compare before, after and difference
@@ -39,7 +41,7 @@ button starts a short guided tour. All sites in it are fictitious.
 ## Radio engine
 
 - **Models:** free space, Okumura-Hata / COST-231, SPM (adjustable K1 to K6), Deygout diffraction, clutter losses
-- **Results:** RSRP, best server, SINR, path loss, statistics per sector
+- **Results:** RSRP, best server, SINR, handover margin and next cell, path loss, statistics per sector
 - **Input:** ESRI BIL/HDR rasters, Planet/MSI antenna files, CSV sites
 - **Output:** BIL rasters, PNG images, and WGS84 bounds for draping in 3D
 

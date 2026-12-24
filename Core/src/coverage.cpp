@@ -352,14 +352,16 @@ class Accumulator {
 public:
     Accumulator(const Grid& g, const std::vector<Sector>& sectors) : g_(g) {
         out_.sectors = sectors;
-        for (Raster* r : {&out_.bestRsrp, &out_.pathLoss, &out_.sinr}) {
+        for (Raster* r : {&out_.bestRsrp, &out_.pathLoss, &out_.sinr, &out_.handoverMargin}) {
             *r = Raster(g.cols, g.rows, g.ref, kNoData);
             r->setNoData(kNoData);
         }
-        out_.bestServer = Raster(g.cols, g.rows, g.ref, -1.0f);
-        out_.bestServer.setNoData(-1.0f);
-        out_.bestServer.setPixelType(Raster::PixelType::Int16);
-        for (const auto& s : sectors) sumByFreq_[s.freqMhz].resize(out_.bestRsrp.data().size(), 0.0);
+        for (Raster* r : {&out_.bestServer, &out_.secondServer}) {
+            *r = Raster(g.cols, g.rows, g.ref, -1.0f);
+            r->setNoData(-1.0f);
+            r->setPixelType(Raster::PixelType::Int16);
+        }
+        for (const auto& s : sectors) byFreq_[s.freqMhz].resize(out_.bestRsrp.data().size());
     }
 
     void add(size_t si, const PathLossLayer& l, const AntennaPattern& ant) {
@@ -386,8 +388,12 @@ public:
             const int si = static_cast<int>(out_.bestServer.data()[i]);
             if (si < 0) continue;
             const double sMw = std::pow(10.0, out_.bestRsrp.data()[i] / 10.0);
-            const double iMw = std::max(0.0, sumByFreq_[out_.sectors[si].freqMhz][i] - sMw) * cfg.interferenceLoad;
+            const Carrier& f = byFreq_[out_.sectors[si].freqMhz][i];
+            const double iMw = std::max(0.0, f.sumMw - sMw) * cfg.interferenceLoad;
             out_.sinr.data()[i] = static_cast<float>(10.0 * std::log10(sMw / (iMw + noiseMw)));
+            out_.secondServer.data()[i] = static_cast<float>(f.second);
+            out_.handoverMargin.data()[i] =
+                f.second < 0 ? CoverageResult::kNoOtherCell : out_.bestRsrp.data()[i] - f.secondDbm;
             rsrpSum[si] += out_.bestRsrp.data()[i];
             ++count[si];
         }
@@ -401,7 +407,7 @@ public:
 private:
     void addRow(int r, size_t si, const PathLossLayer& l, const AntennaPattern& ant) {
         const Sector& s = out_.sectors[si];
-        auto& sum = sumByFreq_.at(s.freqMhz);   // linear mW
+        auto& carrier = byFreq_.at(s.freqMhz);
         for (int c = l.c0; c < l.c1; ++c) {
             const float pl = l.at(c, r);
             if (pl == kNoData) continue;
@@ -409,10 +415,20 @@ private:
             const double rsrp = sectorRsrpDbm(g_, s, l, ant, c, r);
             if (rsrp < g_.cfg.minRsrpDbm) continue;
 
-            sum[i] += std::pow(10.0, rsrp / 10.0);
+            Carrier& f = carrier[i];
+            f.sumMw += std::pow(10.0, rsrp / 10.0);
             // Behind two antennas of a site the levels are often equal: compared with the same
             // precision, the first sector always wins instead of a random one.
             const float level = static_cast<float>(rsrp);
+            if (level > f.firstDbm) {
+                f.secondDbm = f.firstDbm;
+                f.second = f.first;
+                f.firstDbm = level;
+                f.first = static_cast<int>(si);
+            } else if (level > f.secondDbm) {
+                f.secondDbm = level;
+                f.second = static_cast<int>(si);
+            }
             float& best = out_.bestRsrp.data()[i];
             if (best == kNoData || level > best) {
                 best = level;
@@ -424,7 +440,13 @@ private:
 
     const Grid& g_;
     CoverageResult out_;
-    std::map<double, std::vector<double>> sumByFreq_;
+    // One pixel on one frequency: total power and the two strongest sectors.
+    struct Carrier {
+        double sumMw = 0;
+        float firstDbm = kNoData, secondDbm = kNoData;
+        int first = -1, second = -1;
+    };
+    std::map<double, std::vector<Carrier>> byFreq_;
 };
 
 }  // namespace

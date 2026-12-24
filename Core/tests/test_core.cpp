@@ -181,7 +181,9 @@ static void testCoverage() {
             const CoverageResult full = computeCoverage({a, b}, lib, &dem, nullptr, nullptr, sc);
             const CoverageResult fast = session.result();
             return full.bestRsrp.data() == fast.bestRsrp.data() && full.sinr.data() == fast.sinr.data() &&
-                   full.bestServer.data() == fast.bestServer.data() && full.pathLoss.data() == fast.pathLoss.data();
+                   full.bestServer.data() == fast.bestServer.data() && full.pathLoss.data() == fast.pathLoss.data() &&
+                   full.secondServer.data() == fast.secondServer.data() &&
+                   full.handoverMargin.data() == fast.handoverMargin.data();
         };
         CHECK(same(s1, s2));
         const CoverageResult before = session.result();
@@ -213,6 +215,40 @@ static void testCoverage() {
         CHECK(seen > 0 && wrong == 0);
         double none = 0;
         CHECK(!session.sectorRsrp(0, mg.ulx - 1e6, mg.uly, none));
+    }
+    // Handover: second cell and margin against every sector computed alone, with two frequencies and a tie.
+    {
+        Sector s3 = s1, s4 = s1, s5 = s1;
+        s3.name = "ALG_TEST_3"; s3.position.lat += 0.02; s3.azimuthDeg = 200;
+        s4.name = "ALG_TEST_4"; s4.freqMhz = 800; s4.pilotPowerDbm = 0;
+        s5.name = "ALG_TEST_5";   // same antenna as s1: margin 0
+        const std::vector<Sector> all = {s1, s2, s3, s4, s5};
+        CoverageSettings hc;
+        hc.resolutionM = 100;
+        hc.maxRadiusM = 4000;
+        CoverageSession session(all, "", std::make_unique<Raster>(dem), nullptr, nullptr, hc);
+        const CoverageResult map = session.result();
+        const GeoRef& mg = map.bestRsrp.geoRef();
+        int wrong = 0, pairs = 0, ties = 0, alone = 0;
+        for (int r = 0; r < map.bestRsrp.rows(); ++r)
+            for (int c = 0; c < map.bestRsrp.cols(); ++c) {
+                const int si = static_cast<int>(map.bestServer.at(c, r)), so = static_cast<int>(map.secondServer.at(c, r));
+                const float margin = map.handoverMargin.at(c, r);
+                if (si < 0) { wrong += so != -1 || margin != -999.0f; continue; }
+                double other = -999, v = 0;
+                for (size_t k = 0; k < all.size(); ++k)
+                    if (static_cast<int>(k) != si && all[k].freqMhz == all[si].freqMhz &&
+                        session.sectorRsrp(k, mg.ulx + c * mg.xdim, mg.uly - r * mg.ydim, v) && v >= hc.minRsrpDbm)
+                        other = std::max(other, v);
+                if (other == -999) { ++alone; wrong += so != -1 || margin != CoverageResult::kNoOtherCell; continue; }
+                ++pairs;
+                ties += margin == 0;
+                wrong += so < 0 || so == si || all[so].freqMhz != all[si].freqMhz || margin < 0 ||
+                         std::fabs(map.bestRsrp.at(c, r) - other - margin) > 1e-3 ||
+                         !session.sectorRsrp(so, mg.ulx + c * mg.xdim, mg.uly - r * mg.ydim, v) || std::fabs(v - other) > 1e-3;
+            }
+        CHECK(wrong == 0);
+        CHECK(pairs > 1000 && ties > 0 && alone > 0);
     }
     CHECK(settingsFromOptions({{"res", "50"}, {"radius", "12000"}, {"area", "0,0,10,20"}}).areaMaxN == 20);
 

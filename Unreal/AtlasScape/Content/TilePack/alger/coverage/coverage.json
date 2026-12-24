@@ -154,148 +154,190 @@
     {
      "name": "ALG_CENTRE_1",
      "color": [
-      242,
-      60,
-      60
+      123,
+      37,
+      245
      ]
     },
     {
      "name": "ALG_CENTRE_2",
      "color": [
-      60,
-      242,
-      113
+      21,
+      140,
+      21
      ]
     },
     {
      "name": "ALG_CENTRE_3",
      "color": [
-      166,
-      60,
-      242
+      37,
+      245,
+      245
      ]
     },
     {
      "name": "ALG_BOUZAREAH_1",
      "color": [
-      242,
-      219,
-      60
+      245,
+      220,
+      147
      ]
     },
     {
      "name": "ALG_BOUZAREAH_2",
      "color": [
-      60,
-      211,
-      242
+      245,
+      37,
+      227
      ]
     },
     {
      "name": "ALG_BOUZAREAH_3",
      "color": [
-      242,
-      60,
-      158
+      21,
+      81,
+      140
      ]
     },
     {
      "name": "ALG_KOUBA_1",
      "color": [
-      105,
-      242,
-      60
+      37,
+      245,
+      37
      ]
     },
     {
      "name": "ALG_KOUBA_2",
      "color": [
-      68,
-      60,
-      242
+      245,
+      37,
+      89
      ]
     },
     {
      "name": "ALG_KOUBA_3",
      "color": [
-      242,
-      121,
-      60
+      37,
+      106,
+      245
      ]
     },
     {
      "name": "ALG_HARRACH_1",
      "color": [
-      60,
-      242,
-      174
+      21,
+      130,
+      140
      ]
     },
     {
      "name": "ALG_HARRACH_2",
      "color": [
-      227,
-      60,
-      242
+      199,
+      128,
+      30
      ]
     },
     {
      "name": "ALG_HARRACH_3",
      "color": [
-      204,
-      242,
-      60
+      140,
+      21,
+      140
      ]
     },
     {
      "name": "ALG_CHERAGA_1",
      "color": [
-      60,
-      151,
-      242
+      199,
+      185,
+      30
      ]
     },
     {
      "name": "ALG_CHERAGA_2",
      "color": [
-      242,
-      60,
-      98
+      159,
+      119,
+      199
      ]
     },
     {
      "name": "ALG_CHERAGA_3",
      "color": [
-      60,
-      242,
-      76
+      245,
+      147,
+      188
      ]
     },
     {
      "name": "ALG_BIRKHADEM_1",
      "color": [
-      129,
-      60,
-      242
+      140,
+      31,
+      21
      ]
     },
     {
      "name": "ALG_BIRKHADEM_2",
      "color": [
-      242,
-      182,
-      60
+      37,
+      175,
+      245
      ]
     },
     {
      "name": "ALG_BIRKHADEM_3",
      "color": [
-      60,
-      242,
-      235
+      30,
+      199,
+      128
      ]
     }
    ]
+  },
+  {
+   "id": "handover",
+   "file": "coverage/handover.png",
+   "label": "Handover zones",
+   "unit": "dB",
+   "offset": -0.25,
+   "scale": 0.25,
+   "alone": 255,
+   "legend": [
+    {
+     "min": 6,
+     "color": [
+      70,
+      130,
+      180
+     ],
+     "label": ">= 6 dB, one clear cell"
+    },
+    {
+     "min": 3,
+     "color": [
+      255,
+      200,
+      0
+     ],
+     "label": "3 .. 6 dB, near a handover"
+    },
+    {
+     "min": -1000,
+     "color": [
+      214,
+      0,
+      140
+     ],
+     "label": "< 3 dB, handover zone"
+    }
+   ]
   }
- ]
+ ],
+ "handover": {
+  "margin_db": 3,
+  "second_server": "coverage/second_server.png"
+ }
 }

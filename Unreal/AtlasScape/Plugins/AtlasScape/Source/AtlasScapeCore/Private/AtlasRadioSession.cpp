@@ -103,6 +103,7 @@ FAtlasRadioResult FAtlasRadioSession::Compute(const TArray<FAtlasRadioAntenna>& 
 		const int32 Num = Out.Cols * Out.Rows;
 		Out.Rsrp.Append(R.bestRsrp.data().data(), Num);
 		Out.Sinr.Append(R.sinr.data().data(), Num);
+		Out.Handover.Append(R.handoverMargin.data().data(), Num);
 		Out.Server.SetNumUninitialized(Num);
 		for (int32 i = 0; i < Num; ++i) { Out.Server[i] = static_cast<int32>(R.bestServer.data()[i]); }
 		for (const Sector& X : R.sectors) { Out.Sectors.Add(UTF8_TO_TCHAR(X.name.c_str())); }

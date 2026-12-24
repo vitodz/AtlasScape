@@ -17,6 +17,7 @@ struct FAtlasRadioResult
 	double MinE = 0, MaxN = 0, ResM = 0;   // UTM metres, outer corner
 	int32 Cols = 0, Rows = 0;              // row 0 = north
 	TArray<float> Rsrp, Sinr;              // NoData where there is no service
+	TArray<float> Handover;                // dB between the best cell and the next one, 99 = no other cell
 	TArray<int32> Server;                  // index in Sectors, -1 = none
 	TArray<FString> Sectors;
 	double Seconds = 0;

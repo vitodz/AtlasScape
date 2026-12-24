@@ -65,6 +65,10 @@ struct CoverageResult {
     Raster bestServer;   // sector index (int16), -1 = none
     Raster sinr;         // dB (float), nodata = -999
     Raster pathLoss;     // dB of the best server (float), nodata = -999
+    // Handover: strongest other sector on the frequency of the best server.
+    Raster secondServer;     // sector index (int16), -1 = none
+    Raster handoverMargin;   // dB between the two (float, >= 0), nodata = -999, kNoOtherCell if alone
+    static constexpr float kNoOtherCell = 99.0f;
     std::vector<Sector> sectors;
     struct SectorStats {
         double coveredKm2 = 0;       // pixels where this sector is best server
