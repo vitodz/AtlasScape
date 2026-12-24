@@ -8,7 +8,22 @@ buildings and terrain in 3D. It uses only public data and does not need an onlin
 > **Status: early stage.** The propagation model is not calibrated against field
 > measurements. Do not use the results for real network decisions.
 
-![RSRP coverage around Algiers, fictitious sites](docs/images/alger_demo_rsrp.png)
+## Try it in your browser
+
+**[Open the live demo](https://vitodz.github.io/AtlasScape/)**: nothing to install, works on a phone too. The **Demo**
+button starts a short guided tour. All sites in it are fictitious.
+
+[![Web viewer: predicted level at a clicked place in Tlemcen](docs/images/web_demo.jpg)](https://vitodz.github.io/AtlasScape/)
+
+## What you can do
+
+- Fly over a city in 3D with its terrain, buildings and predicted coverage (RSRP, SINR, best server)
+- Select a site and a cell, then click the ground or a building to read the predicted level there
+- Stand in place of an antenna, with its real height, azimuth and tilt, and see what it sees
+- In Unreal: change the azimuth or tilt, get the coverage computed again, and compare before, after and difference
+- Build the map of your own city from open data with one command
+
+![Unreal application: selected cell, level at a clicked place and antenna controls](docs/images/unreal_demo.jpg)
 
 ## What is in the repository
 
@@ -93,7 +108,8 @@ compile the modules, then press Play. Press **C** to change the coverage layer a
 ## Contributing
 
 Issues and pull requests are welcome. Please run the unit tests first, and never
-submit confidential maps or real operator site data.
+submit confidential maps or real operator site data. Radio engineers: feedback on the model
+and measurements that you are allowed to share are especially useful.
 
 ## Licence
 
