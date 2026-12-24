@@ -80,7 +80,8 @@ KPIs. This file is only accepted together with `--sites` and stays in the privat
 ```
 
 Click an antenna to open the details of its cell. **View from the antenna** puts the
-camera at its height, along its azimuth and tilt. The page reads `viewer/pack/cells.json`
+camera at its height, along its azimuth and tilt. In that view, click the ground or a building
+to read the predicted RSRP and SINR of the coverage map at that place. The page reads `viewer/pack/cells.json`
 again every 30 seconds: if an export replaces this file, the details are updated.
 
 ## 6. See the map
