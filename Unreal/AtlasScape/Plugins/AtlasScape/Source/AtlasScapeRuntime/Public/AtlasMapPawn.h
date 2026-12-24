@@ -30,4 +30,37 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void Orbit(float DeltaYaw, float DeltaPitch);
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void Zoom(float Factor);
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void FocusOn(const FVector& WorldPoint, double NewDistance);
+	// Same as FocusOn with a smooth move (0.8 s) and new angles.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void FlyTo(const FVector& WorldPoint, double NewDistance, float NewYaw, float NewPitch);
+	// Overflight: the camera rises, turns towards the point, then goes to it. Starts from the pose Start.
+	void FlyOver(const FTransform& Start, const FVector& WorldPoint, double NewDistance, float NewYaw, float NewPitch);
+	// Same, ending in the antenna view (Eye, EyeYaw, EyePitch).
+	void FlyOverToEye(const FTransform& Start, float StartFov);
+	// Short smooth move from the pose Start to the current view (antenna or map): entering, leaving, changing cell.
+	void GlideFrom(const FTransform& Start, float StartFov);
+	// Yaw from a camera position to a point.
+	static float HeadingTo(const FVector& From, const FVector& To) { return static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(To.Y - From.Y, To.X - From.X))); }
+	float FlightProgress() const { return FlyTime; }
+	void StopFlying();
+	bool IsFlying() const { return FlyTime >= 0.f; }
+	void AdvanceFlight(float DeltaTime);
+
+	// Antenna view: the camera stays at Eye and looks along EyeYaw / EyePitch.
+	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") bool bAntennaView = false;
+	FVector Eye = FVector::ZeroVector;
+	float EyeYaw = 0.f, EyePitch = 0.f, EyeZoom = 1.f;
+	void SetAntennaView(bool bOn);
+
+private:
+	float FlyTime = -1.f, FlySeconds = 0.8f;
+	bool bOverflight = false, bGlide = false;
+	FVector OverEye0 = FVector::ZeroVector;
+	double OverPeakZ = 0;
+	float OverYaw0 = 0, OverPitch0 = 0, OverFov0 = 50.f, OverTurn = 0, OverSwing = 0;
+	void BeginOverflight(const FTransform& Start, const FVector& LookAt);
+	void SetOverSwing(float FinalYaw);
+	void AdvanceOverflight();
+	FVector FlyTarget0 = FVector::ZeroVector, FlyTarget1 = FVector::ZeroVector;
+	double FlyDistance0 = 0, FlyDistance1 = 0;
+	float FlyYaw0 = 0, FlyYaw1 = 0, FlyPitch0 = 0, FlyPitch1 = 0;
 };

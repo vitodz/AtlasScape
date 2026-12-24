@@ -10,6 +10,11 @@
 	"CanContainContent": true,
 	"Modules": [
 		{
+			"Name": "AtlasScapeCore",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "AtlasScapeRuntime",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"

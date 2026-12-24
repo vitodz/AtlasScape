@@ -50,6 +50,7 @@ void AAtlasGroundTile::ShowCoverage(const FAtlasCoverage& Coverage, const FAtlas
 	UTexture2D* Tex = UTexture2D::CreateTransient(Width, Height, PF_B8G8R8A8);
 	if (!Tex) { return; }
 	Tex->SRGB = true;
+	Tex->AddressX = Tex->AddressY = TA_Clamp;   // the mesh goes slightly past the tile edge
 	FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
 	FMemory::Memcpy(Mip.BulkData.Lock(LOCK_READ_WRITE), Pixels.GetData(), Raw.Num());
 	Mip.BulkData.Unlock();

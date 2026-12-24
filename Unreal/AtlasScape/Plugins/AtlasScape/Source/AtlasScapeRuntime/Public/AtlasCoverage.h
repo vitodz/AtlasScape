@@ -35,6 +35,13 @@ struct FAtlasCoverage
 
 	bool ParseIndex(const FString& Json);
 	bool SetCodes(int32 LayerIndex, const TArray<uint8>& Png);
+	// Replaces the values of the layers (rsrp, sinr, best_server) with a new calculation on the same grid.
+	// OriginE / OriginN: UTM position of the pack origin. False if the grids do not match.
+	bool SetResult(const struct FAtlasRadioResult& Result, double OriginE, double OriginN);
+	// Change of a value layer between two calculations, as a layer (0 = less than 1 dB).
+	static FAtlasCoverageLayer Difference(const FAtlasCoverageLayer& Before, const FAtlasCoverageLayer& After);
+	// Area (km2) where the layer is at least Value.
+	double AreaAbove(const FAtlasCoverageLayer& Layer, double Value) const;
 	const FAtlasCoverageLayer* Find(const FString& Id) const;
 	// False outside the grid.
 	bool CodeAt(const FAtlasCoverageLayer& Layer, double E, double N, uint8& OutCode) const;

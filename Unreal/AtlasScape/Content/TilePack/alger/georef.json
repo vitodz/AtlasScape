@@ -252,5 +252,7 @@
     "ESA WorldCover 2021 v200 (CC-BY 4.0)",
     "OpenStreetMap contributors, Overture Maps Foundation (ODbL 1.0)"
   ],
-  "coverage": "coverage/coverage.json"
+  "coverage": "coverage/coverage.json",
+  "name": "Alger",
+  "demo_sites": true
 }

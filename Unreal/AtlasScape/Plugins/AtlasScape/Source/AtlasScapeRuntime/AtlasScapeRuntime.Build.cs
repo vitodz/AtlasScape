@@ -11,7 +11,7 @@ public class AtlasScapeRuntime : ModuleRules
 		});
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"ImageWrapper", "Json", "HTTP"
+			"ImageWrapper", "Json", "HTTP", "AtlasScapeCore"
 		});
 		if (Target.bBuildEditor)
 		{

@@ -49,7 +49,7 @@ def read_bil(base):
 
 
 def sample_bilinear(r, lon, lat):
-    d = r["data"].astype(np.float32)
+    d = r["data"].astype(np.float32, copy=False)  # no copy: called once per building
     fc = (lon - r["ulx"]) / r["xdim"]
     fr = (r["uly"] - lat) / r["ydim"]
     fc = np.clip(fc, 0, d.shape[1] - 1.001)
@@ -223,6 +223,22 @@ def building_height(props):
     return None
 
 
+INDEX_FIELDS = ["id", "class", "source", "height_m", "height_known", "levels", "base_m", "e", "n", "tri0", "ntri"]
+
+
+def index_row(props, height, known, base, e, n):
+    """One line of buildings/<tile>.json: what the 3D application shows when a building is clicked."""
+    levels = props.get("building:levels") or props.get("levels")
+    try:
+        levels = int(float(str(levels).replace(",", ".").split(";")[0]))
+    except ValueError:
+        levels = None
+    kind = props.get("subtype") or props.get("building")
+    ident = props.get("overture_id") or props.get("osm_id") or props.get("id") or ""
+    return [str(ident), None if kind in (None, "", "yes") else str(kind), props.get("source"),
+            round(height, 1), known, levels, round(base, 1), round(float(e), 1), round(float(n), 1)]
+
+
 def extrude(rings_xy, base, top, earcut):
     """rings_xy: list of (N,2) arrays (outer first, then holes), local metres (E, N)."""
     pos, nrm, idx = [], [], []
@@ -331,7 +347,8 @@ def main():
             g = ft["geometry"]
             polys = [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]
             props = ft.get("properties", {})
-            h = building_height(props) or args.default_building_height
+            known = building_height(props)
+            h = known or args.default_building_height
             for poly in polys:
                 rings = []
                 for ring in poly:
@@ -353,20 +370,25 @@ def main():
                 m = extrude(rings, base, base + h, earcut)
                 if m is None:
                     continue
-                per_tile.setdefault((ti, tj), []).append(m)
+                per_tile.setdefault((ti, tj), []).append((m, index_row(props, h, known is not None, base, cx, cy)))
                 nb += 1
         for t in tiles:
             meshes = per_tile.get((t["i"], t["j"]))
             if not meshes:
                 continue
-            P, N, I, off = [], [], [], 0
-            for p, n, i in meshes:
+            P, N, I, rows, off, tri = [], [], [], [], 0, 0
+            for (p, n, i), row in meshes:
                 P.append(p); N.append(n); I.append(i + off); off += len(p)
+                rows.append(row + [tri, len(i) // 3])   # triangles of this building in the tile
+                tri += len(i) // 3
             path = f"buildings/{t['name']}.glb"
             write_glb(os.path.join(args.out, path), np.concatenate(P), np.concatenate(N), np.concatenate(I),
                       color=(0.78, 0.78, 0.80, 1.0))
             t["buildings"] = path
             t["building_count"] = len(meshes)
+            t["building_index"] = f"buildings/{t['name']}.json"
+            with open(os.path.join(args.out, t["building_index"]), "w", encoding="utf-8", newline="\n") as f:
+                json.dump({"fields": INDEX_FIELDS, "rows": rows}, f, ensure_ascii=False, separators=(",", ":"))
         print(f"  buildings: {nb}")
 
     clutter_info = None

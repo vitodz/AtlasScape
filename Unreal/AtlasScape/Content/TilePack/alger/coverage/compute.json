@@ -1,0 +1,10 @@
+{
+ "dem": "../../../../../Data/alger/dem.bil",
+ "clutter": "../../../../../Data/alger/clutter.bil",
+ "clutter-table": "../../../../../samples/clutter/worldcover_classes.csv",
+ "sites": "sites.csv",
+ "utm-zone": "31",
+ "area": "500462.457,4064804.739,508462.457,4072804.739",
+ "radius": "8000",
+ "res": "25"
+}

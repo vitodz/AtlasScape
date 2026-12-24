@@ -29,3 +29,6 @@ test_rsrp.png
 viewer/pack/
 viewer/sites.csv
 viewer/assets.json
+
+# Maps with your own sites (scripts/build_area.py --sites): never publish them
+*_prive/

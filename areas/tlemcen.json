@@ -1,0 +1,8 @@
+{
+  "name": "Tlemcen",
+  "center": [34.890, -1.315],
+  "size_km": 10,
+  "sites": "samples/tlemcen_demo/sites.csv",
+  "radius_m": 8000,
+  "resolution_m": 25
+}

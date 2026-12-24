@@ -1,0 +1,10 @@
+{
+ "dem": "../../../../../Data/tlemcen/dem.bil",
+ "clutter": "../../../../../Data/tlemcen/clutter.bil",
+ "clutter-table": "../../../../../samples/clutter/worldcover_classes.csv",
+ "sites": "sites.csv",
+ "utm-zone": "30",
+ "area": "648972.258,3857139.868,658972.258,3867139.868",
+ "radius": "8000",
+ "res": "25"
+}

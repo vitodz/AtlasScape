@@ -54,8 +54,9 @@ struct CoverageSettings {
     double interferenceLoad = 0.5;   // fraction of neighbour cell activity
     double minRsrpDbm = -140.0;      // below this a pixel is "no service"
     int threads = 0;                 // 0 = hardware concurrency
-    // Optional explicit area (UTM, zone of the first sector). If width/height
+    // Optional explicit area (UTM, in the zone below). If width/height
     // are 0 the area is the bounding box of all sectors + maxRadius.
+    int utmZone = 0;                 // 0 = zone of the first sector
     double areaMinE = 0, areaMinN = 0, areaMaxE = 0, areaMaxN = 0;
 };
 
@@ -99,5 +100,28 @@ PointPrediction predictPoint(const Sector& s, const AntennaPattern& ant, const L
 CoverageResult computeCoverage(const std::vector<Sector>& sectors, AntennaLibrary& antennas, const Raster* dem,
                                const Raster* clutter, const std::map<int, ClutterClass>* clutterTable,
                                const CoverageSettings& cfg);
+
+// Settings from "name -> value" options, with the names of the command line (res, radius, k1...).
+CoverageSettings settingsFromOptions(const std::map<std::string, std::string>& options);
+
+// Coverage that can be updated: turning or tilting an antenna does not change the path loss,
+// so the slow part is kept for every sector and only the antenna gains are computed again.
+class CoverageSession {
+public:
+    CoverageSession(std::vector<Sector> sectors, const std::string& antennaDir, std::unique_ptr<Raster> dem,
+                    const Raster* clutter, const std::map<int, ClutterClass>* clutterTable,
+                    const CoverageSettings& cfg);
+    ~CoverageSession();
+    const std::vector<Sector>& sectors() const;
+    // The path loss is computed again only if the position, height or frequency changed.
+    void update(size_t index, const Sector& s);
+    CoverageResult result();
+    // Level of one sector alone in the pixel of a UTM position (dBm). False outside its radius or the area.
+    bool sectorRsrp(size_t index, double easting, double northing, double& rsrpDbm);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 
 }  // namespace atlasscape

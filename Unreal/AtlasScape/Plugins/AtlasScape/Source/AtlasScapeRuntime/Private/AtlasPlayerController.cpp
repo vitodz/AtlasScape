@@ -3,9 +3,11 @@
 
 #include "AtlasBuildingTile.h"
 #include "AtlasLandmark.h"
+#include "AtlasHUD.h"
 #include "AtlasMapPawn.h"
 #include "AtlasSite.h"
 #include "AtlasTilePack.h"
+#include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
 #include "InputCoreTypes.h"
 
@@ -44,9 +46,11 @@ void AAtlasPlayerController::GoHome()
 	AAtlasMapPawn* P = MapPawn();
 	AAtlasTilePack* Pack = GetTilePack();
 	if (!P || !Pack) { return; }
+	SetAntennaView(false);
+	P->StopFlying();
 	P->Yaw = -60.f;
 	P->Pitch = -35.f;
-	P->FocusOn(Pack->GetPackCenterWorld(), 700000.0);
+	P->FocusOn(Pack->GetPackCenterWorld(), FMath::Max(700000.0, Pack->GetPackSizeM() * 70.0));
 }
 
 void AAtlasPlayerController::SelectLandmark(AAtlasLandmark* Landmark)
@@ -56,7 +60,7 @@ void AAtlasPlayerController::SelectLandmark(AAtlasLandmark* Landmark)
 	SelectedLandmark = Landmark;
 	if (Landmark)
 	{
-		SelectSite(nullptr);
+		if (!IsAntennaView()) { SelectSite(nullptr); }   // the view belongs to its cell
 		SelectBuilding(nullptr, INDEX_NONE);
 		Landmark->SetSelected(true);
 	}
@@ -69,7 +73,7 @@ void AAtlasPlayerController::SelectBuilding(AAtlasBuildingTile* Tile, int32 Inde
 	SelectedBuildingIndex = SelectedBuildingTile ? Index : INDEX_NONE;
 	if (SelectedBuildingTile)
 	{
-		SelectSite(nullptr);
+		if (!IsAntennaView()) { SelectSite(nullptr); }
 		SelectLandmark(nullptr);
 		SelectedBuildingTile->Highlight(Index);
 	}
@@ -78,14 +82,237 @@ void AAtlasPlayerController::SelectBuilding(AAtlasBuildingTile* Tile, int32 Inde
 void AAtlasPlayerController::SelectSite(AAtlasSite* Site)
 {
 	if (Site) { SelectBuilding(nullptr, INDEX_NONE); SelectLandmark(nullptr); }
-	if (SelectedSite == Site) { return; }
-	if (SelectedSite) { SelectedSite->SetSelected(false); }
+	if (Site && IsAntennaView())
+	{
+		// Stay in the antenna view: same band and sector on the other site.
+		const FAtlasSector* Old = GetSelectedCell();
+		const int32 Same = Old ? Site->Sectors.IndexOfByPredicate([Old](const FAtlasSector& S) { return S.Band == Old->Band && S.SectorNumber == Old->SectorNumber; }) : INDEX_NONE;
+		SelectSector(Site, Same == INDEX_NONE ? 0 : Same);
+		return;
+	}
+	SelectedSector = INDEX_NONE;
+	if (SelectedSite) { SelectedSite->SetSelectedSector(INDEX_NONE); }
+	if (SelectedSite == Site && !Site) { return; }
+	const bool bOtherSite = SelectedSite != Site;
+	if (SelectedSite) { SelectedSite->SetSelected(false); SelectedSite->SetActorHiddenInGame(false); }
 	SelectedSite = Site;
 	if (Site)
 	{
 		Site->SetSelected(true);
-		if (AAtlasMapPawn* P = MapPawn()) { P->FocusOn(Site->GetActorLocation(), FMath::Min(P->Distance, 150000.0)); }
+		if (AAtlasMapPawn* P = MapPawn())
+		{
+			const FVector At = Site->GetActorLocation();
+			if (bOverflight && bOtherSite) { P->FlyOver(P->GetActorTransform(), At, 130000.0, AAtlasMapPawn::HeadingTo(P->GetActorLocation(), At), -35.f); }
+			else { P->FlyTo(At, 130000.0, P->Yaw, -35.f); }
+		}
 	}
+}
+
+const FAtlasSector* AAtlasPlayerController::GetSelectedCell() const
+{
+	return IsValid(SelectedSite) && SelectedSite->Sectors.IsValidIndex(SelectedSector) ? &SelectedSite->Sectors[SelectedSector] : nullptr;
+}
+
+void AAtlasPlayerController::SelectSector(AAtlasSite* Site, int32 Index)
+{
+	if (!IsValid(Site) || !Site->Sectors.IsValidIndex(Index)) { return; }
+	const bool bFlyOver = bOverflight && SelectedSite != Site && MapPawn();
+	const FTransform Start = MapPawn() ? MapPawn()->GetActorTransform() : FTransform::Identity;
+	const float StartFov = MapPawn() ? MapPawn()->Camera->FieldOfView : 50.f;
+	if (SelectedSite != Site)
+	{
+		SetAntennaView(false);
+		SelectSite(Site);
+	}
+	SelectBuilding(nullptr, INDEX_NONE);
+	SelectLandmark(nullptr);
+	SelectedSector = Index;
+	Site->SetSelectedSector(Index);
+	const FAtlasSector& S = Site->Sectors[Index];
+	bServedKnown = GetTilePack() && TilePack->ServedArea(S.Name, ServedKm2, ServedRsrpDbm);
+	if (TilePack && TilePack->CanCompute(S.Name)) { TilePack->PrepareCompute(); }
+	UpdatePoint();
+	// Choosing a cell puts the camera in place of its antenna: real height, azimuth and tilt.
+	if (AAtlasMapPawn* P = MapPawn())
+	{
+		SetAntennaView(true);
+		if (bFlyOver) { P->FlyOverToEye(Start, StartFov); }
+		else { P->GlideFrom(Start, StartFov); }
+	}
+}
+
+void AAtlasPlayerController::SetCellAntenna(float AzimuthDeg, float TotalTiltDeg)
+{
+	const FAtlasSector* S = GetSelectedCell();
+	if (!S || !GetTilePack()) { return; }
+	const float Total = FMath::Clamp(TotalTiltDeg, -10.f, 30.f);
+	float Mech = S->BaseMechTiltDeg, Elec = S->BaseElecTiltDeg;
+	// The default antenna has an electrical tilt (0..12); an antenna file has a fixed one.
+	if (S->Antenna.IsEmpty() || S->Antenna.Equals(TEXT("default"), ESearchCase::IgnoreCase)) { Elec = FMath::Clamp(Total - Mech, 0.f, FMath::Max(12.f, Elec)); }
+	Mech = Total - Elec;
+	TilePack->SetAntenna(SelectedSite, SelectedSector, AzimuthDeg, Mech, Elec);
+	FollowCell();
+}
+
+void AAtlasPlayerController::ChangeCellAntenna(float DeltaAzimuth, float DeltaTilt)
+{
+	if (const FAtlasSector* S = GetSelectedCell()) { SetCellAntenna(S->AzimuthDeg + DeltaAzimuth, S->TotalTiltDeg() + DeltaTilt); }
+}
+
+void AAtlasPlayerController::AimCellAtView()
+{
+	const AAtlasMapPawn* P = MapPawn();
+	if (P && P->bAntennaView && !P->IsFlying()) { SetCellAntenna(FMath::RoundToFloat(GetViewAzimuth()), FMath::RoundToFloat(GetViewTilt() * 2.f) / 2.f); }
+}
+
+void AAtlasPlayerController::ResetCellAntenna()
+{
+	const FAtlasSector* S = GetSelectedCell();
+	if (!S || !GetTilePack()) { return; }
+	TilePack->SetAntenna(SelectedSite, SelectedSector, S->BaseAzimuthDeg, S->BaseMechTiltDeg, S->BaseElecTiltDeg);
+	FollowCell();
+}
+
+void AAtlasPlayerController::FollowCell()
+{
+	AAtlasMapPawn* P = MapPawn();
+	const FAtlasSector* S = GetSelectedCell();
+	if (!P || !P->bAntennaView || !S) { return; }
+	const FTransform Start = P->GetActorTransform();
+	const float StartFov = P->Camera->FieldOfView;
+	P->Eye = SelectedSite->GetCellEye(SelectedSector);
+	P->EyeYaw = S->AzimuthDeg - 90.f;
+	P->EyePitch = -S->TotalTiltDeg();
+	P->GlideFrom(Start, StartFov);
+}
+
+void AAtlasPlayerController::NextSector()
+{
+	if (!IsValid(SelectedSite) || SelectedSite->Sectors.Num() == 0) { return; }
+	SelectSector(SelectedSite, (SelectedSector + 1) % SelectedSite->Sectors.Num());
+}
+
+bool AAtlasPlayerController::IsAntennaView() const
+{
+	const AAtlasMapPawn* P = MapPawn();
+	return P && P->bAntennaView;
+}
+
+void AAtlasPlayerController::SetAntennaView(bool bOn)
+{
+	AAtlasMapPawn* P = MapPawn();
+	const FAtlasSector* S = GetSelectedCell();
+	if (!P || (bOn && !S) || (!bOn && !P->bAntennaView)) { return; }
+	const FTransform Start = P->GetActorTransform();
+	const float StartFov = P->Camera->FieldOfView;
+	if (IsValid(SelectedSite))
+	{
+		// PlayerTick hides the site when the camera is near its antenna.
+		SelectedSite->SetActorEnableCollision(!bOn);
+	}
+	if (bOn)
+	{
+		P->Eye = SelectedSite->GetCellEye(SelectedSector);
+		RecenterAntennaView();
+	}
+	else if (S)
+	{
+		P->Yaw = S->AzimuthDeg - 90.f;
+		P->Pitch = -25.f;
+		P->Distance = 100000.0;
+		P->Target = SelectedSite->GetActorLocation() + FRotator(0.f, P->Yaw, 0.f).Vector() * 35000.0;
+	}
+	if (!bOn)
+	{
+		// What was clicked in the view belongs to the view.
+		ClearPoint();
+		SelectBuilding(nullptr, INDEX_NONE);
+		SelectLandmark(nullptr);
+	}
+	P->SetAntennaView(bOn);
+	P->GlideFrom(Start, StartFov);
+}
+
+void AAtlasPlayerController::ClearPoint()
+{
+	bPoint = bPointCell = bPointMap = bPointBefore = bPointWaiting = false;
+}
+
+void AAtlasPlayerController::ClickInAntennaView(FVector2D Screen)
+{
+	const AAtlasMapPawn* P = MapPawn();
+	FVector Origin, Dir, Ground;
+	if (!P || !P->bAntennaView || P->IsFlying() || !GetTilePack() || !DeprojectScreenPositionToWorld(Screen.X, Screen.Y, Origin, Dir)) { return; }
+	const bool bGround = TilePack->RaycastTerrain(Origin, Dir, Ground);
+	// Building or landmark in front of the ground. The sites are ignored: their masts are drawn enlarged.
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(AtlasPickInView), true);
+	Params.bReturnFaceIndex = true;
+	for (const AAtlasSite* Site : TilePack->GetSites()) { Params.AddIgnoredActor(Site); }
+	FHitResult Hit;
+	AAtlasBuildingTile* Tile = nullptr;
+	AAtlasLandmark* Landmark = nullptr;
+	int32 Building = INDEX_NONE;
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * 5.0e7, ECC_Visibility, Params)
+		&& (!bGround || FVector::Dist(Origin, Hit.ImpactPoint) < FVector::Dist(Origin, Ground) + 100.0))
+	{
+		Landmark = Cast<AAtlasLandmark>(Hit.GetActor());
+		Tile = Cast<AAtlasBuildingTile>(Hit.GetActor());
+		if (Tile) { Building = Tile->FindBuildingAt(Hit.ImpactPoint, Hit.FaceIndex); }
+	}
+	const bool bBuilding = Tile && Building != INDEX_NONE;
+	SelectBuilding(bBuilding ? Tile : nullptr, Building);
+	SelectLandmark(Landmark);
+	ClearPoint();
+	if (!bBuilding && !Landmark && !bGround) { return; }   // the sky
+	bPoint = true;
+	PointWorld = bBuilding || Landmark ? FVector(Hit.ImpactPoint) : Ground;
+	UpdatePoint();
+}
+
+void AAtlasPlayerController::UpdatePoint()
+{
+	if (!bPoint || !GetTilePack()) { return; }
+	float Unused = 0;
+	FString Name;
+	bPointMap = TilePack->LevelsAt(PointWorld, false, PointBestDbm, PointSinrDb, PointBestCell);
+	bPointBefore = TilePack->HasNewCoverage() && TilePack->LevelsAt(PointWorld, true, PointBeforeDbm, Unused, Name);
+	const FAtlasSector* S = GetSelectedCell();
+	bPointCell = S && TilePack->CellRsrpAt(S->Name, PointWorld, PointCellDbm);
+	bPointWaiting = S && !bPointCell && TilePack->IsComputing();
+}
+
+void AAtlasPlayerController::RecenterAntennaView()
+{
+	AAtlasMapPawn* P = MapPawn();
+	const FAtlasSector* S = GetSelectedCell();
+	if (!P || !S) { return; }
+	const FTransform Start = P->GetActorTransform();
+	const float StartFov = P->Camera->FieldOfView;
+	P->EyeYaw = S->AzimuthDeg - 90.f;
+	P->EyePitch = -S->TotalTiltDeg();
+	P->EyeZoom = 1.f;
+	if (P->bAntennaView) { P->GlideFrom(Start, StartFov); }
+}
+
+void AAtlasPlayerController::TurnAntennaView(float DeltaAzimuth, float DeltaTilt)
+{
+	AAtlasMapPawn* P = MapPawn();
+	if (!P || !P->bAntennaView || P->IsFlying()) { return; }
+	P->EyeYaw += DeltaAzimuth;
+	P->EyePitch -= DeltaTilt;
+	P->UpdateCamera();
+}
+
+float AAtlasPlayerController::GetViewAzimuth() const
+{
+	const AAtlasMapPawn* P = MapPawn();
+	return P ? FMath::Fmod(FMath::Fmod(P->EyeYaw + 90.f, 360.f) + 360.f, 360.f) : 0.f;
+}
+
+float AAtlasPlayerController::GetViewTilt() const
+{
+	const AAtlasMapPawn* P = MapPawn();
+	return P ? -P->EyePitch : 0.f;
 }
 
 void AAtlasPlayerController::PlayerTick(float DeltaTime)
@@ -108,13 +335,23 @@ void AAtlasPlayerController::PlayerTick(float DeltaTime)
 	// Pan speed grows with the distance so a drag moves the map by about the same amount on screen.
 	const float PanPerPixel = static_cast<float>(P->Distance * 0.0012);
 
-	if (WasInputKeyJustPressed(EKeys::LeftMouseButton)) { PressMouse = Mouse; bDragged = false; }
-	if (IsInputKeyDown(EKeys::LeftMouseButton) && !Delta.IsNearlyZero())
+	const bool bAntenna = P->bAntennaView;
+	const float DegPerPixel = P->Camera->FieldOfView / 1600.f;
+	if (WasInputKeyJustPressed(EKeys::LeftMouseButton))
+	{
+		PressMouse = Mouse;
+		bDragged = false;
+		AAtlasHUD* Hud = Cast<AAtlasHUD>(GetHUD());
+		bOnButton = Hud && Hud->ClickAt(Mouse);
+	}
+	if (!bOnButton && IsInputKeyDown(EKeys::LeftMouseButton) && !Delta.IsNearlyZero())
 	{
 		if (FVector2D::Distance(Mouse, PressMouse) > 4.f) { bDragged = true; }
-		if (bDragged) { P->Pan(-Delta.X * PanPerPixel, Delta.Y * PanPerPixel); }
+		if (bDragged && bAntenna) { TurnAntennaView(-Delta.X * DegPerPixel, -Delta.Y * DegPerPixel); }
+		else if (bDragged) { P->StopFlying(); P->Pan(-Delta.X * PanPerPixel, Delta.Y * PanPerPixel); }
 	}
-	if (WasInputKeyJustReleased(EKeys::LeftMouseButton) && !bDragged)
+	if (WasInputKeyJustReleased(EKeys::LeftMouseButton) && !bDragged && !bOnButton && bAntenna) { ClickInAntennaView(Mouse); }
+	if (WasInputKeyJustReleased(EKeys::LeftMouseButton) && !bDragged && !bOnButton && !bAntenna)
 	{
 		FHitResult Hit;
 		AAtlasSite* Site = nullptr;
@@ -134,13 +371,20 @@ void AAtlasPlayerController::PlayerTick(float DeltaTime)
 		}
 		AAtlasLandmark* Landmark = Cast<AAtlasLandmark>(Hit.GetActor());
 		if (Landmark) { SelectLandmark(Landmark); }
-		else if (Site) { SelectSite(Site); }
-		else if (BuildingTile && BuildingIndex != INDEX_NONE) { SelectBuilding(BuildingTile, BuildingIndex); }
+		else if (Site)
+		{
+			const int32 Sector = Site->SectorOfComponent(Hit.GetComponent());
+			if (Sector != INDEX_NONE) { SelectSector(Site, Sector); }
+			else { SelectSite(Site); }
+		}
+		else if (bPickBuildingsOutside && BuildingTile && BuildingIndex != INDEX_NONE) { SelectBuilding(BuildingTile, BuildingIndex); }
 		else { SelectSite(nullptr); SelectBuilding(nullptr, INDEX_NONE); SelectLandmark(nullptr); }
 	}
 	if (IsInputKeyDown(EKeys::RightMouseButton) && !Delta.IsNearlyZero())
 	{
-		P->Orbit(Delta.X * 0.25f, -Delta.Y * 0.25f);
+		if (!bAntenna) { P->StopFlying(); }
+		if (bAntenna) { TurnAntennaView(-Delta.X * DegPerPixel, -Delta.Y * DegPerPixel); }
+		else { P->Orbit(Delta.X * 0.25f, -Delta.Y * 0.25f); }
 	}
 
 	float Wheel = GetInputAnalogKeyState(EKeys::MouseWheelAxis);
@@ -149,16 +393,28 @@ void AAtlasPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::MouseScrollUp)) { Wheel = 1.f; }
 		else if (WasInputKeyJustPressed(EKeys::MouseScrollDown)) { Wheel = -1.f; }
 	}
-	if (!FMath::IsNearlyZero(Wheel)) { P->Zoom(Wheel > 0 ? 0.85f : 1.f / 0.85f); }
+	if (!FMath::IsNearlyZero(Wheel))
+	{
+		if (!bAntenna) { P->StopFlying(); }
+		if (bAntenna) { P->EyeZoom *= Wheel > 0 ? 1.15f : 1.f / 1.15f; P->UpdateCamera(); }
+		else { P->Zoom(Wheel > 0 ? 0.85f : 1.f / 0.85f); }
+	}
 
 	// Keyboard
-	const float KeyPan = PanPerPixel * 600.f * DeltaTime;
-	if (IsInputKeyDown(EKeys::W) || IsInputKeyDown(EKeys::Up)) { P->Pan(0, KeyPan); }
-	if (IsInputKeyDown(EKeys::S) || IsInputKeyDown(EKeys::Down)) { P->Pan(0, -KeyPan); }
-	if (IsInputKeyDown(EKeys::D) || IsInputKeyDown(EKeys::Right)) { P->Pan(KeyPan, 0); }
-	if (IsInputKeyDown(EKeys::A) || IsInputKeyDown(EKeys::Left)) { P->Pan(-KeyPan, 0); }
-	if (IsInputKeyDown(EKeys::Q)) { P->Orbit(-60.f * DeltaTime, 0); }
-	if (IsInputKeyDown(EKeys::E)) { P->Orbit(60.f * DeltaTime, 0); }
+	if (WasInputKeyJustPressed(EKeys::V)) { SetAntennaView(!P->bAntennaView); }
+	if (WasInputKeyJustPressed(EKeys::N)) { NextSector(); }
+	auto Move = [this, P, DeltaTime, PanPerPixel](float Right, float Forward)
+	{
+		if (P->bAntennaView) { TurnAntennaView(Right * 25.f * DeltaTime / P->EyeZoom, -Forward * 15.f * DeltaTime / P->EyeZoom); return; }
+		P->StopFlying();
+		P->Pan(Right * PanPerPixel * 600.f * DeltaTime, Forward * PanPerPixel * 600.f * DeltaTime);
+	};
+	if (IsInputKeyDown(EKeys::W) || IsInputKeyDown(EKeys::Up)) { Move(0, 1); }
+	if (IsInputKeyDown(EKeys::S) || IsInputKeyDown(EKeys::Down)) { Move(0, -1); }
+	if (IsInputKeyDown(EKeys::D) || IsInputKeyDown(EKeys::Right)) { Move(1, 0); }
+	if (IsInputKeyDown(EKeys::A) || IsInputKeyDown(EKeys::Left)) { Move(-1, 0); }
+	if (IsInputKeyDown(EKeys::Q)) { P->StopFlying(); P->Orbit(-60.f * DeltaTime, 0); }
+	if (IsInputKeyDown(EKeys::E)) { P->StopFlying(); P->Orbit(60.f * DeltaTime, 0); }
 	if (WasInputKeyJustPressed(EKeys::Home)) { GoHome(); }
 	if (Pack && WasInputKeyJustPressed(EKeys::C)) { Pack->CycleCoverageLayer(); }
 	if (Pack && WasInputKeyJustPressed(EKeys::B))
@@ -168,7 +424,8 @@ void AAtlasPlayerController::PlayerTick(float DeltaTime)
 	}
 
 	// Keep the orbit target on the ground.
-	if (Pack)
+	if (P->IsFlying()) { P->AdvanceFlight(DeltaTime); }
+	else if (Pack && !P->bAntennaView)
 	{
 		double Ground = 0;
 		if (Pack->GroundAltitudeAt(P->Target, Ground))
@@ -177,6 +434,21 @@ void AAtlasPlayerController::PlayerTick(float DeltaTime)
 			P->Target.Z = FMath::FInterpTo(P->Target.Z, Wanted, DeltaTime, 6.f);
 			P->UpdateCamera();
 		}
+	}
+	// New calculation: refresh the figures of the cell.
+	if (Pack && Pack->GetCoverageVersion() != SeenCoverageVersion)
+	{
+		SeenCoverageVersion = Pack->GetCoverageVersion();
+		if (const FAtlasSector* S = GetSelectedCell()) { bServedKnown = Pack->ServedArea(S->Name, ServedKm2, ServedRsrpDbm); }
+		UpdatePoint();
+	}
+	if (bPointWaiting && Pack && !Pack->IsComputing()) { UpdatePoint(); }
+	// Real size when the camera is close; hidden once the camera takes the place of the antenna.
+	if (Pack) { for (AAtlasSite* Site : Pack->GetSites()) { if (IsValid(Site)) { Site->ScaleForCamera(P->GetActorLocation()); } } }
+	if (IsValid(SelectedSite))
+	{
+		const bool bNear = FVector::Dist(P->GetActorLocation(), SelectedSite->GetAntennaWorld()) < 800.0;
+		SelectedSite->SetActorHiddenInGame(bNear && (P->bAntennaView || P->IsFlying()));
 	}
 	UpdateHover();
 }
@@ -188,6 +460,7 @@ void AAtlasPlayerController::UpdateHover()
 	if (!Pack || !Pack->IsLoaded()) { return; }
 	FVector Origin, Dir, Hit;
 	if (!DeprojectMousePositionToWorld(Origin, Dir) || !Pack->RaycastTerrain(Origin, Dir, Hit)) { return; }
+	HoverWorld = Hit;
 	Pack->WorldToGeo(Hit, HoverLatitude, HoverLongitude, HoverAltitudeM);
 	Pack->WorldToUtm(Hit, HoverEasting, HoverNorthing);
 	HoverClutter = Pack->ClutterAt(Hit);

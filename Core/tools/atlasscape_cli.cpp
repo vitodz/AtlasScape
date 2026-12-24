@@ -12,6 +12,8 @@
 //   --model spm|hata|fspl (default spm)
 //   --res M               output resolution in metres (default 25)
 //   --radius M            computation radius per sector (default 15000)
+//   --utm-zone N          UTM zone of the results (default: zone of the first sector)
+//   --area MINE,MINN,MAXE,MAXN  compute only this UTM area (default: all sectors + radius)
 //   --rx-height M         receiver height (default 1.5)
 //   --no-diffraction      disable Deygout diffraction
 //   --load F              interference load factor 0..1 (default 0.5)
@@ -68,33 +70,6 @@ void usage() {
                  "  atlasscape hillshade --dem dem.bil --out dem.png\n";
 }
 
-CoverageSettings settingsFrom(const Args& a) {
-    CoverageSettings cfg;
-    cfg.model = parseModelKind(a.get("model", "spm"));
-    cfg.resolutionM = a.num("res", 25);
-    cfg.maxRadiusM = a.num("radius", 15000);
-    cfg.rxHeightM = a.num("rx-height", 1.5);
-    cfg.diffraction = !a.has("no-diffraction");
-    cfg.interferenceLoad = a.num("load", 0.5);
-    cfg.threads = static_cast<int>(a.num("threads", 0));
-    cfg.profileStepM = a.num("profile-step", 0);
-    cfg.minRsrpDbm = a.num("min-rsrp", cfg.minRsrpDbm);
-    // SPM coefficients (calibration). K1 is automatic unless --k1 is given.
-    if (a.has("k1")) { cfg.spm.k1 = a.num("k1", 0); cfg.spm.k1Auto = false; }
-    cfg.spm.k2 = a.num("k2", cfg.spm.k2);
-    cfg.spm.k3 = a.num("k3", cfg.spm.k3);
-    cfg.spm.k4 = a.num("k4", cfg.spm.k4);
-    cfg.spm.k5 = a.num("k5", cfg.spm.k5);
-    cfg.spm.k6 = a.num("k6", cfg.spm.k6);
-    cfg.spm.kClutter = a.num("kclutter", cfg.spm.kClutter);
-    const std::string env = a.get("hata-env", "urban");
-    if (env == "dense") cfg.hataEnv = HataEnvironment::DenseUrban;
-    else if (env == "suburban") cfg.hataEnv = HataEnvironment::Suburban;
-    else if (env == "rural") cfg.hataEnv = HataEnvironment::Rural;
-    else cfg.hataEnv = HataEnvironment::Urban;
-    return cfg;
-}
-
 struct Inputs {
     std::optional<Raster> dem, clutter;
     std::map<int, ClutterClass> clutterTable;
@@ -124,7 +99,7 @@ Inputs loadInputs(const Args& a) {
 int cmdCoverage(const Args& a) {
     if (!a.has("out")) throw std::runtime_error("--out is required");
     Inputs in = loadInputs(a);
-    CoverageSettings cfg = settingsFrom(a);
+    CoverageSettings cfg = settingsFromOptions(a.opts);
     AntennaLibrary lib(a.get("antennas"));
     const fs::path out = a.get("out");
     fs::create_directories(out);
@@ -182,7 +157,7 @@ int cmdCoverage(const Args& a) {
 
 int cmdPoint(const Args& a) {
     Inputs in = loadInputs(a);
-    CoverageSettings cfg = settingsFrom(a);
+    CoverageSettings cfg = settingsFromOptions(a.opts);
     AntennaLibrary lib(a.get("antennas"));
     const LatLon rx{a.num("lat", 0), a.num("lon", 0)};
     const std::string want = a.get("sector");
