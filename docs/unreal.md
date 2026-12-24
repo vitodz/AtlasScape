@@ -63,12 +63,13 @@ You see what the cell sees. Drag or use the arrows to look around, the wheel to 
 **Recentre** to return to the axis of the cell. This changes neither the cell nor the
 computed coverage. **Leave** (or V) shows the cell from outside.
 
-In this view, click the ground or a building to show the result at that place: RSRP of the
-cell, best cell and its RSRP, SINR, distance. A clicked building also shows its details.
-The level is the outdoor one, 1.5 m above ground, in the grid cell of the calculation
-(25 or 50 m): it is not the level inside the building or on its roof. The point disappears
-when you leave the view. Outside this view, buildings do not respond to clicks (option
-`bPickBuildingsOutside`). A map made before this feature has no building details: run
+While a cell is selected, in this view or from outside, click the ground or a building to
+show the result at that place: RSRP of the cell, best cell and its RSRP, SINR, distance. A
+clicked building also shows its details. The level is the outdoor one, 1.5 m above ground, in
+the grid cell of the calculation (25 or 50 m): it is not the level inside the building or on
+its roof. The point disappears when you leave the antenna view or change site. From outside, a
+click on the sky leaves the cell. Without a selected cell, buildings do not respond to clicks
+(option `bPickBuildingsOutside`). A map made before this feature has no building details: run
 `build_area.py` again with `--rebuild-map`.
 
 From afar, masts are drawn 6 times larger so that they stay visible. They return to their

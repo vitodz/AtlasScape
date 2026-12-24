@@ -204,7 +204,7 @@ void AAtlasHUD::DrawPicker(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 		[WeakPC]() { if (WeakPC.IsValid()) { WeakPC->bOverflight = !WeakPC->bOverflight; } }});
 }
 
-// Antenna view: levels computed at the point clicked.
+// Levels of the selected cell at the point clicked.
 void AAtlasHUD::DrawPoint(AAtlasPlayerController& PC)
 {
 	const FAtlasSector* S = PC.GetSelectedCell();
@@ -527,10 +527,11 @@ void AAtlasHUD::DrawHUD()
 	// Help and attribution
 	TArray<FString> Help = {TEXT("Left drag: move   Right drag: rotate   Wheel: zoom   Click a site or an antenna: select   Home: overview")};
 	if (Pack && Pack->HasCoverage()) { Help.Add(TEXT("C: next coverage layer   B: show or hide buildings")); }
-	if (Pack && Pack->GetSites().Num() > 0) { Help.Add(bAntenna ? TEXT("V: leave the view   N: next cell   Click the ground or a building: predicted RSRP") : TEXT("V: view from the antenna   N: next cell")); }
+	if (Pack && Pack->GetSites().Num() > 0) { Help.Add(bAntenna ? TEXT("V: leave the view   N: next cell   Click the ground or a building: predicted RSRP") : PC && PC->GetSelectedCell() ? TEXT("V: view from the antenna   N: next cell   Click the ground or a building: predicted RSRP") : TEXT("V: view from the antenna   N: next cell")); }
 	if (Pack && !Pack->GetAttribution().IsEmpty()) { Help.Add(Pack->GetAttribution()); }
 	DrawPanel(-12, 12, Help, FLinearColor(0.02f, 0.05f, 0.1f, 0.55f));
 	if (PC && Pack && Pack->IsLoaded()) { DrawPicker(*PC, *Pack); }
-	if (bAntenna) { DrawLobe(*PC); DrawPoint(*PC); }
+	if (bAntenna) { DrawLobe(*PC); }
+	if (PC) { DrawPoint(*PC); }
 	if (PC && Pack && Pack->IsLoaded()) { DrawAntennaBar(*PC, *Pack); }
 }

@@ -60,7 +60,7 @@ void AAtlasPlayerController::SelectLandmark(AAtlasLandmark* Landmark)
 	SelectedLandmark = Landmark;
 	if (Landmark)
 	{
-		if (!IsAntennaView()) { SelectSite(nullptr); }   // the view belongs to its cell
+		if (!GetSelectedCell()) { SelectSite(nullptr); }   // a selected cell stays: its level is read there
 		SelectBuilding(nullptr, INDEX_NONE);
 		Landmark->SetSelected(true);
 	}
@@ -73,7 +73,7 @@ void AAtlasPlayerController::SelectBuilding(AAtlasBuildingTile* Tile, int32 Inde
 	SelectedBuildingIndex = SelectedBuildingTile ? Index : INDEX_NONE;
 	if (SelectedBuildingTile)
 	{
-		if (!IsAntennaView()) { SelectSite(nullptr); }
+		if (!GetSelectedCell()) { SelectSite(nullptr); }
 		SelectLandmark(nullptr);
 		SelectedBuildingTile->Highlight(Index);
 	}
@@ -90,6 +90,7 @@ void AAtlasPlayerController::SelectSite(AAtlasSite* Site)
 		SelectSector(Site, Same == INDEX_NONE ? 0 : Same);
 		return;
 	}
+	ClearPoint();   // the level belongs to the cell
 	SelectedSector = INDEX_NONE;
 	if (SelectedSite) { SelectedSite->SetSelectedSector(INDEX_NONE); }
 	if (SelectedSite == Site && !Site) { return; }
@@ -238,11 +239,45 @@ void AAtlasPlayerController::ClearPoint()
 	bPoint = bPointCell = bPointMap = bPointBefore = bPointWaiting = false;
 }
 
-void AAtlasPlayerController::ClickInAntennaView(FVector2D Screen)
+void AAtlasPlayerController::ClickMap(FVector2D Screen)
+{
+	if (IsAntennaView()) { ReadLevelAt(Screen); return; }
+	FVector Origin, Dir;
+	if (!DeprojectScreenPositionToWorld(Screen.X, Screen.Y, Origin, Dir)) { return; }
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(AtlasPick), true);
+	Params.bReturnFaceIndex = true;
+	GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * 5.0e7, ECC_Visibility, Params);
+	if (AAtlasSite* Site = Cast<AAtlasSite>(Hit.GetActor()))
+	{
+		const int32 Sector = Site->SectorOfComponent(Hit.GetComponent());
+		if (Sector != INDEX_NONE) { SelectSector(Site, Sector); }
+		else { SelectSite(Site); }
+		return;
+	}
+	if (GetSelectedCell())
+	{
+		// A cell is selected: read its level there. A click on the sky leaves the cell.
+		const AAtlasMapPawn* P = MapPawn();
+		if (P && P->IsFlying()) { return; }
+		ReadLevelAt(Screen);
+		if (!bPoint) { SelectSite(nullptr); }
+		return;
+	}
+	if (AAtlasLandmark* Landmark = Cast<AAtlasLandmark>(Hit.GetActor())) { SelectLandmark(Landmark); return; }
+	AAtlasBuildingTile* Tile = bPickBuildingsOutside ? Cast<AAtlasBuildingTile>(Hit.GetActor()) : nullptr;
+	const int32 Building = Tile ? Tile->FindBuildingAt(Hit.ImpactPoint, Hit.FaceIndex) : INDEX_NONE;
+	if (Building != INDEX_NONE) { SelectBuilding(Tile, Building); return; }
+	SelectSite(nullptr);
+	SelectBuilding(nullptr, INDEX_NONE);
+	SelectLandmark(nullptr);
+}
+
+void AAtlasPlayerController::ReadLevelAt(FVector2D Screen)
 {
 	const AAtlasMapPawn* P = MapPawn();
 	FVector Origin, Dir, Ground;
-	if (!P || !P->bAntennaView || P->IsFlying() || !GetTilePack() || !DeprojectScreenPositionToWorld(Screen.X, Screen.Y, Origin, Dir)) { return; }
+	if (!P || !GetSelectedCell() || P->IsFlying() || !GetTilePack() || !DeprojectScreenPositionToWorld(Screen.X, Screen.Y, Origin, Dir)) { return; }
 	const bool bGround = TilePack->RaycastTerrain(Origin, Dir, Ground);
 	// Building or landmark in front of the ground. The sites are ignored: their masts are drawn enlarged.
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(AtlasPickInView), true);
@@ -350,36 +385,7 @@ void AAtlasPlayerController::PlayerTick(float DeltaTime)
 		if (bDragged && bAntenna) { TurnAntennaView(-Delta.X * DegPerPixel, -Delta.Y * DegPerPixel); }
 		else if (bDragged) { P->StopFlying(); P->Pan(-Delta.X * PanPerPixel, Delta.Y * PanPerPixel); }
 	}
-	if (WasInputKeyJustReleased(EKeys::LeftMouseButton) && !bDragged && !bOnButton && bAntenna) { ClickInAntennaView(Mouse); }
-	if (WasInputKeyJustReleased(EKeys::LeftMouseButton) && !bDragged && !bOnButton && !bAntenna)
-	{
-		FHitResult Hit;
-		AAtlasSite* Site = nullptr;
-		AAtlasBuildingTile* BuildingTile = nullptr;
-		int32 BuildingIndex = INDEX_NONE;
-		FVector Origin, Dir;
-		if (DeprojectMousePositionToWorld(Origin, Dir))
-		{
-			FCollisionQueryParams Params(SCENE_QUERY_STAT(AtlasPick), true);
-			Params.bReturnFaceIndex = true;
-			if (GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * 5.0e7, ECC_Visibility, Params))
-			{
-				Site = Cast<AAtlasSite>(Hit.GetActor());
-				BuildingTile = Cast<AAtlasBuildingTile>(Hit.GetActor());
-				if (BuildingTile) { BuildingIndex = BuildingTile->FindBuildingAt(Hit.ImpactPoint, Hit.FaceIndex); }
-			}
-		}
-		AAtlasLandmark* Landmark = Cast<AAtlasLandmark>(Hit.GetActor());
-		if (Landmark) { SelectLandmark(Landmark); }
-		else if (Site)
-		{
-			const int32 Sector = Site->SectorOfComponent(Hit.GetComponent());
-			if (Sector != INDEX_NONE) { SelectSector(Site, Sector); }
-			else { SelectSite(Site); }
-		}
-		else if (bPickBuildingsOutside && BuildingTile && BuildingIndex != INDEX_NONE) { SelectBuilding(BuildingTile, BuildingIndex); }
-		else { SelectSite(nullptr); SelectBuilding(nullptr, INDEX_NONE); SelectLandmark(nullptr); }
-	}
+	if (WasInputKeyJustReleased(EKeys::LeftMouseButton) && !bDragged && !bOnButton) { ClickMap(Mouse); }
 	if (IsInputKeyDown(EKeys::RightMouseButton) && !Delta.IsNearlyZero())
 	{
 		if (!bAntenna) { P->StopFlying(); }

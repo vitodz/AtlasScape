@@ -56,7 +56,9 @@ public:
 	// Buildings answer to clicks in the antenna view only, unless this is set.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") bool bPickBuildingsOutside = false;
 	// A click at a screen position in the antenna view.
-	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void ClickInAntennaView(FVector2D Screen);
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void ReadLevelAt(FVector2D Screen);
+	// Left click on the map: selects a site or an antenna, or reads the level when a cell is selected.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void ClickMap(FVector2D Screen);
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void ClearPoint();
 
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") AAtlasTilePack* GetTilePack();
