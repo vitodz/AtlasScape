@@ -12,7 +12,7 @@
   {
    "id": "rsrp",
    "file": "coverage/rsrp.png",
-   "label": "Niveau RSRP",
+   "label": "RSRP level",
    "unit": "dBm",
    "offset": -150.5,
    "scale": 0.5,
@@ -85,7 +85,7 @@
   {
    "id": "sinr",
    "file": "coverage/sinr.png",
-   "label": "Rapport SINR",
+   "label": "SINR ratio",
    "unit": "dB",
    "offset": -30.25,
    "scale": 0.25,
@@ -149,7 +149,7 @@
   {
    "id": "best_server",
    "file": "coverage/best_server.png",
-   "label": "Meilleur serveur",
+   "label": "Best server",
    "sectors": [
     {
      "name": "TLM_DEMO_1_1",

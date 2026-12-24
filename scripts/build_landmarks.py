@@ -30,47 +30,47 @@ from build_tile_pack import building_height, extrude, write_glb
 
 # name, colour (linear RGB), default height (m)
 CATEGORIES = [
-    ("Gouvernement", (0.10, 0.25, 0.85), 18.0),
-    ("Religieux", (0.05, 0.60, 0.30), 15.0),
-    ("Sante", (0.90, 0.10, 0.12), 15.0),
+    ("Government", (0.10, 0.25, 0.85), 18.0),
+    ("Religious", (0.05, 0.60, 0.30), 15.0),
+    ("Health", (0.90, 0.10, 0.12), 15.0),
     ("Education", (0.55, 0.25, 0.80), 15.0),
     ("Transport", (0.95, 0.55, 0.05), 12.0),
     ("Culture", (0.85, 0.20, 0.60), 14.0),
-    ("Economie", (0.90, 0.75, 0.10), 20.0),
+    ("Economy", (0.90, 0.75, 0.10), 20.0),
     ("Sport", (0.20, 0.75, 0.85), 15.0),
     ("Public", (0.45, 0.55, 0.75), 12.0),
     ("Port", (0.15, 0.35, 0.55), 5.0),
-    ("Energie", (0.95, 0.85, 0.20), 12.0),
+    ("Energy", (0.95, 0.85, 0.20), 12.0),
     ("Telecom", (0.60, 0.60, 0.65), 40.0),
     ("Aviation", (0.80, 0.80, 0.85), 0.6),
 ]
 CAT = {c[0]: c for c in CATEGORIES}
 
 RULES = [  # (category, name regex) checked in order
-    ("Religieux", r"mosqu|masjid|masdjid|djama|jama[a ]|zaou?ia|cath[ée]dral|basilique|[ée]glise|chapelle|synagog|مسجد|جامع|زاوية|كاتدرائية|كنيسة"),
-    ("Gouvernement", r"minist|pr[ée]sidence|palais d'el mouradia|assembl[ée]e|s[ée]nat|conseil de la nation|wilaya|da[iï]ra|mairie|\bapc\b|"
+    ("Religious", r"mosqu|masjid|masdjid|djama|jama[a ]|zaou?ia|cath[ée]dral|basilique|[ée]glise|chapelle|synagog|مسجد|جامع|زاوية|كاتدرائية|كنيسة"),
+    ("Government", r"minist|pr[ée]sidence|palais d'el mouradia|assembl[ée]e|s[ée]nat|conseil de la nation|wilaya|da[iï]ra|mairie|\bapc\b|"
                      r"h[ôo]tel de ville|tribunal|\bcour\b|ambassade|consulat|gendarmerie|s[ûu]ret[ée]|police|douane|direction g[ée]n[ée]rale|"
                      r"وزارة|رئاسة|سفارة|بلدية|ولاية|دائرة|محكمة|مجلس"),
-    ("Sante", r"h[ôo]pital|\bchu\b|clinique|polyclinique|urgences|مستشفى|عيادة"),
+    ("Health", r"h[ôo]pital|\bchu\b|clinique|polyclinique|urgences|مستشفى|عيادة"),
     ("Education", r"universit|[ée]cole nationale|ecole sup|institut|lyc[ée]e|جامعة|معهد"),
     ("Transport", r"\bgare\b|station|a[ée]roport|terminal|محطة"),
     ("Culture", r"mus[ée]e|th[ée][âa]tre|palais de la culture|biblioth[èe]que|cin[ée]m|op[ée]ra|متحف|مسرح|مكتبة"),
-    ("Economie", r"banque|\bbna\b|\bbea\b|\bcnep\b|sonatrach|sonelgaz|alg[ée]rie poste|bureau de poste|\bposte\b|h[ôo]tel\b|"
+    ("Economy", r"banque|\bbna\b|\bbea\b|\bcnep\b|sonatrach|sonelgaz|alg[ée]rie poste|bureau de poste|\bposte\b|h[ôo]tel\b|"
                  r"si[èe]ge|bourse|بنك|بريد|فندق|سوناطراك"),
     ("Sport", r"stade|salle omnisport|coupole|piscine|ملعب"),
 ]
 CLASS_CAT = {
-    "mosque": "Religieux", "church": "Religieux", "cathedral": "Religieux", "chapel": "Religieux", "temple": "Religieux",
-    "government": "Gouvernement", "hospital": "Sante", "university": "Education", "college": "Education",
+    "mosque": "Religious", "church": "Religious", "cathedral": "Religious", "chapel": "Religious", "temple": "Religious",
+    "government": "Government", "hospital": "Health", "university": "Education", "college": "Education",
     "train_station": "Transport", "transportation": "Transport", "stadium": "Sport", "grandstand": "Sport",
-    "post_office": "Economie", "hotel": "Economie", "library": "Culture", "public": "Public",
+    "post_office": "Economy", "hotel": "Economy", "library": "Culture", "public": "Public",
 }
-SUBTYPE_CAT = {"religious": "Religieux", "medical": "Sante", "civic": "Public", "entertainment": "Culture"}
+SUBTYPE_CAT = {"religious": "Religious", "medical": "Health", "civic": "Public", "entertainment": "Culture"}
 
 INFRA = {  # class -> (category, width when a line or a point (m), height (m))
     "breakwater": ("Port", 10.0, 6.0), "pier": ("Port", 8.0, 3.0), "quay": ("Port", 8.0, 3.0), "dock": ("Port", 8.0, 3.0),
     "marina": ("Port", 0.0, 0.8), "naval_base": ("Port", 0.0, 0.8), "port": ("Port", 0.0, 0.8), "harbour": ("Port", 0.0, 0.8),
-    "plant": ("Energie", 20.0, 20.0), "substation": ("Energie", 15.0, 6.0), "storage_tank": ("Energie", 16.0, 12.0),
+    "plant": ("Energy", 20.0, 20.0), "substation": ("Energy", 15.0, 6.0), "storage_tank": ("Energy", 16.0, 12.0),
     "communication_tower": ("Telecom", 4.0, 40.0), "lighthouse": ("Port", 6.0, 25.0),
     # Flat airport surfaces, stacked so they do not flicker: area < apron < taxiway < runway.
     "international_airport": ("Aviation", 0.0, 0.3), "aerodrome": ("Aviation", 0.0, 0.3), "airfield": ("Aviation", 0.0, 0.3),
@@ -92,11 +92,11 @@ def building_category(props):
     return None
 
 
-LABEL_FR = {"mosque": "Mosquee", "church": "Eglise", "cathedral": "Cathedrale", "hospital": "Hopital",
-            "university": "Universite", "breakwater": "Digue", "pier": "Jetee", "storage_tank": "Reservoir",
-            "communication_tower": "Antenne", "substation": "Poste electrique", "plant": "Centrale",
-            "helipad": "Heliport", "heliport": "Heliport", "runway": "Piste", "taxiway": "Voie de circulation",
-            "apron": "Aire de stationnement", "international_airport": "Aeroport", "stopway": "Prolongement d'arret", "marina": "Marina", "naval_base": "Base navale"}
+LABELS = {"mosque": "Mosque", "church": "Church", "cathedral": "Cathedral", "hospital": "Hospital",
+            "university": "University", "breakwater": "Breakwater", "pier": "Pier", "storage_tank": "Storage tank",
+            "communication_tower": "Tower", "substation": "Substation", "plant": "Power plant",
+            "helipad": "Heliport", "heliport": "Heliport", "runway": "Runway", "taxiway": "Taxiway",
+            "apron": "Apron", "international_airport": "Airport", "stopway": "Stopway", "marina": "Marina", "naval_base": "Naval base"}
 
 
 def label_of(name, cat, cls):
@@ -104,7 +104,7 @@ def label_of(name, cat, cls):
     latin = re.split(r"[\u0600-\u06FF\u2D30-\u2D7F]", name or "")[0].strip(" -;,/(")
     if latin:
         return latin
-    return LABEL_FR.get(cls, cat)
+    return LABELS.get(cls, cat)
 
 
 def polygons_of(geom):

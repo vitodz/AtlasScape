@@ -41,8 +41,8 @@ void AAtlasHUD::DrawCoverageLegend(float X, float Y, const FAtlasCoverageLayer& 
 	const TArray<const FAtlasCoverageEntry*> Entries = Layer.LegendEntries();
 	const int32 MaxLines = 16;
 	const int32 Shown = FMath::Min(Entries.Num(), MaxLines);
-	const FString Note = TEXT("Modele non calibre");
-	const FString More = FString::Printf(TEXT("... et %d autres"), Entries.Num() - Shown);
+	const FString Note = TEXT("Model not calibrated");
+	const FString More = FString::Printf(TEXT("... and %d more"), Entries.Num() - Shown);
 	float W = 0, LineH = 0;
 	auto Measure = [&](const FString& Text, float Indent)
 	{
@@ -160,7 +160,7 @@ void AAtlasHUD::DrawPicker(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 
 	TWeakObjectPtr<AAtlasPlayerController> WeakPC(&PC);
 	float Ry = Top + Pad;
-	DrawText(TEXT("Sites et cellules"), FLinearColor::White, X + Pad, Ry + 4.f, Font, TextScale);
+	DrawText(TEXT("Sites and cells"), FLinearColor::White, X + Pad, Ry + 4.f, Font, TextScale);
 	if (Pages > 1)
 	{
 		DrawButton(X + W - 80.f, Ry, TEXT("<"), false, [this]() { --SitePage; });
@@ -184,13 +184,13 @@ void AAtlasHUD::DrawPicker(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 	if (bCell)
 	{
 		const bool bOn = PC.IsAntennaView();
-		DrawButton(X + Pad, Y - 2 * Row, bOn ? TEXT("Quitter la vue antenne (V)") : TEXT("Voir depuis l'antenne (V)"), true,
+		DrawButton(X + Pad, Y - 2 * Row, bOn ? TEXT("Leave the antenna view (V)") : TEXT("View from the antenna (V)"), true,
 			[WeakPC, bOn]() { if (WeakPC.IsValid()) { WeakPC->SetAntennaView(!bOn); } }, W - 2 * Pad);
 	}
 
 	// Check box: how the camera moves to another site.
 	const float Side = LineHeight(), Cy = Y - Row + 4.f;
-	const FString Label = TEXT("Survol entre les sites");
+	const FString Label = TEXT("Fly over between sites");
 	DrawRect(FLinearColor::White, X + Pad, Cy, Side, Side);
 	DrawRect(FLinearColor(0.05f, 0.12f, 0.22f, 1.f), X + Pad + 1.5f, Cy + 1.5f, Side - 3.f, Side - 3.f);
 	if (PC.bOverflight)
@@ -219,20 +219,20 @@ void AAtlasHUD::DrawPoint(AAtlasPlayerController& PC)
 	DrawRect(Accent, P.X - 2, P.Y - 2, 4, 4);
 
 	TArray<FString> Lines;
-	if (PC.bPointCell) { Lines.Add(FString::Printf(TEXT("%s : RSRP predit %.1f dBm"), *S->Name, PC.PointCellDbm)); }
-	else if (PC.GetTilePack() && PC.GetTilePack()->IsComputing()) { Lines.Add(S->Name + TEXT(" : calcul...")); }
-	else { Lines.Add(S->Name + TEXT(" : RSRP non calcule ici")); }
-	if (!PC.bPointMap) { Lines.Add(TEXT("Carte : pas de service calcule ici")); }
+	if (PC.bPointCell) { Lines.Add(FString::Printf(TEXT("%s: predicted RSRP %.1f dBm"), *S->Name, PC.PointCellDbm)); }
+	else if (PC.GetTilePack() && PC.GetTilePack()->IsComputing()) { Lines.Add(S->Name + TEXT(": computing...")); }
+	else { Lines.Add(S->Name + TEXT(": RSRP not computed here")); }
+	if (!PC.bPointMap) { Lines.Add(TEXT("Map: no service computed here")); }
 	else
 	{
-		if (PC.PointBestCell == S->Name) { Lines.Add(TEXT("C'est la meilleure cellule ici")); }
-		else { Lines.Add(FString::Printf(TEXT("Meilleure cellule %s : %.1f dBm"), *PC.PointBestCell, PC.PointBestDbm)); }
-		if (PC.bPointBefore) { Lines.Add(FString::Printf(TEXT("Carte avant %.1f -> apres %.1f dBm"), PC.PointBeforeDbm, PC.PointBestDbm)); }
+		if (PC.PointBestCell == S->Name) { Lines.Add(TEXT("This is the best cell here")); }
+		else { Lines.Add(FString::Printf(TEXT("Best cell %s: %.1f dBm"), *PC.PointBestCell, PC.PointBestDbm)); }
+		if (PC.bPointBefore) { Lines.Add(FString::Printf(TEXT("Map before %.1f -> after %.1f dBm"), PC.PointBeforeDbm, PC.PointBestDbm)); }
 		Lines.Add(FString::Printf(TEXT("SINR %.1f dB"), PC.PointSinrDb));
 	}
 	const FVector D = PC.PointWorld - PC.SelectedSite->GetAntennaWorld();
 	const double Az = FMath::RadiansToDegrees(FMath::Atan2(D.X, -D.Y));
-	Lines.Add(FString::Printf(TEXT("Distance %.0f m   ecart d'azimut %+.0f"), FVector2D(D.X, D.Y).Size() / 100.0, FMath::FindDeltaAngleDegrees(static_cast<double>(S->AzimuthDeg), Az)));
+	Lines.Add(FString::Printf(TEXT("Distance %.0f m   azimuth offset %+.0f"), FVector2D(D.X, D.Y).Size() / 100.0, FMath::FindDeltaAngleDegrees(static_cast<double>(S->AzimuthDeg), Az)));
 
 	// Beside the point, always inside the screen.
 	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
@@ -266,7 +266,7 @@ void AAtlasHUD::DrawLobe(AAtlasPlayerController& PC)
 		FVector2D P;
 		const bool bOk = PC.ProjectWorldLocationToScreen(Eye + FRotator(Pitch + 5.f * Dy, Yaw + 32.5f * Dx, 0.f).Vector() * 100000.0, P);
 		if (bOk && bPrev) { DrawLine(Prev.X, Prev.Y, P.X, P.Y, Accent, 2.f); }
-		if (i == 0 && bOk) { DrawText(TEXT("Lobe principal 65 x 10 deg"), Accent, P.X, P.Y - LineHeight() - 4.f, Font, TextScale); }
+		if (i == 0 && bOk) { DrawText(TEXT("Main lobe 65 x 10 deg"), Accent, P.X, P.Y - LineHeight() - 4.f, Font, TextScale); }
 		Prev = P;
 		bPrev = bOk;
 	}
@@ -287,21 +287,21 @@ void AAtlasHUD::DrawAntennaBar(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 		auto Show = [bDecimal](float V) { return bDecimal ? FString::Printf(TEXT("%.1f"), V) : FString::Printf(TEXT("%.0f"), V); };
 		return Before == After ? Show(After) : Show(Before) + TEXT(" -> ") + Show(After);
 	};
-	Lines.Add(FString::Printf(TEXT("%s    azimut %s    tilt %s"), *S->Name, *Change(S->BaseAzimuthDeg, S->AzimuthDeg, false),
+	Lines.Add(FString::Printf(TEXT("%s    azimuth %s    tilt %s"), *S->Name, *Change(S->BaseAzimuthDeg, S->AzimuthDeg, false),
 		*Change(S->BaseMechTiltDeg + S->BaseElecTiltDeg, S->TotalTiltDeg(), true)));
 	float Cell0 = 0, Cell1 = 0, Map0 = 0, Map1 = 0;
-	if (!bCan) { Lines.Add(TEXT("Pas de recalcul pour cette bande")); }
-	else if (!Pack.GetComputeError().IsEmpty()) { Lines.Add(TEXT("Recalcul impossible : ") + Pack.GetComputeError()); }
+	if (!bCan) { Lines.Add(TEXT("No recalculation for this band")); }
+	else if (!Pack.GetComputeError().IsEmpty()) { Lines.Add(TEXT("Recalculation failed: ") + Pack.GetComputeError()); }
 	else if (bNew && Pack.CompareAreas(S->Name, Cell0, Cell1, Map0, Map1))
 	{
-		Lines.Add(FString::Printf(TEXT("Zone de la cellule %.1f -> %.1f km2    Carte >= -115 dBm %.1f -> %.1f km2"), Cell0, Cell1, Map0, Map1));
+		Lines.Add(FString::Printf(TEXT("Cell area %.1f -> %.1f km2    Map >= -115 dBm %.1f -> %.1f km2"), Cell0, Cell1, Map0, Map1));
 	}
-	else { Lines.Add(TEXT("Changer l'azimut ou le tilt pour recalculer la couverture")); }
+	else { Lines.Add(TEXT("Change the azimuth or tilt to compute the coverage again")); }
 	const bool bUnsaved = Pack.HasUnsavedAntennas();
-	if (!Pack.GetSaveError().IsEmpty()) { Lines.Add(TEXT("Enregistrement impossible : ") + Pack.GetSaveError()); }
-	else if (bUnsaved) { Lines.Add(TEXT("Reglages non enregistres")); }
-	else if (S->IsChanged()) { Lines.Add(TEXT("Reglages enregistres")); }
-	if (Pack.IsComputing() && (bNew || S->IsChanged())) { Lines[0] += TEXT("    calcul..."); }
+	if (!Pack.GetSaveError().IsEmpty()) { Lines.Add(TEXT("Could not save: ") + Pack.GetSaveError()); }
+	else if (bUnsaved) { Lines.Add(TEXT("Settings not saved")); }
+	else if (S->IsChanged()) { Lines.Add(TEXT("Settings saved")); }
+	if (Pack.IsComputing() && (bNew || S->IsChanged())) { Lines[0] += TEXT("    computing..."); }
 
 	TWeakObjectPtr<AAtlasPlayerController> Weak(&PC);
 	TWeakObjectPtr<AAtlasTilePack> WeakPack(&Pack);
@@ -311,24 +311,24 @@ void AAtlasHUD::DrawAntennaBar(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 	TArray<TArray<FItem>> Rows;
 	if (bCan)
 	{
-		Rows.Add({{TEXT("Azimut -5"), false, Turn(-5, 0)}, {TEXT("Azimut -1"), false, Turn(-1, 0)}, {TEXT("Azimut +1"), false, Turn(1, 0)},
-			{TEXT("Azimut +5"), false, Turn(5, 0)}, {TEXT("Tilt -1"), false, Turn(0, -1)}, {TEXT("Tilt +1"), false, Turn(0, 1)}});
+		Rows.Add({{TEXT("Azimuth -5"), false, Turn(-5, 0)}, {TEXT("Azimuth -1"), false, Turn(-1, 0)}, {TEXT("Azimuth +1"), false, Turn(1, 0)},
+			{TEXT("Azimuth +5"), false, Turn(5, 0)}, {TEXT("Tilt -1"), false, Turn(0, -1)}, {TEXT("Tilt +1"), false, Turn(0, 1)}});
 	}
 	TArray<FItem> Second;
 	if (bNew)
 	{
 		const EAtlasCompare M = Pack.GetCompare();
-		Second.Add({TEXT("Avant"), M == EAtlasCompare::Before, Show(EAtlasCompare::Before)});
-		Second.Add({TEXT("Apres"), M == EAtlasCompare::After, Show(EAtlasCompare::After)});
-		Second.Add({TEXT("Ecart"), M == EAtlasCompare::Difference, Show(EAtlasCompare::Difference)});
+		Second.Add({TEXT("Before"), M == EAtlasCompare::Before, Show(EAtlasCompare::Before)});
+		Second.Add({TEXT("After"), M == EAtlasCompare::After, Show(EAtlasCompare::After)});
+		Second.Add({TEXT("Difference"), M == EAtlasCompare::Difference, Show(EAtlasCompare::Difference)});
 	}
-	if (S->IsChanged()) { Second.Add({TEXT("Annuler"), false, [Weak]() { if (Weak.IsValid()) { Weak->ResetCellAntenna(); } }}); }
-	if (bUnsaved) { Second.Add({TEXT("Enregistrer"), false, [WeakPack]() { if (WeakPack.IsValid()) { WeakPack->SaveAntennas(); } }}); }
+	if (S->IsChanged()) { Second.Add({TEXT("Undo"), false, [Weak]() { if (Weak.IsValid()) { Weak->ResetCellAntenna(); } }}); }
+	if (bUnsaved) { Second.Add({TEXT("Save"), false, [WeakPack]() { if (WeakPack.IsValid()) { WeakPack->SaveAntennas(); } }}); }
 	if (bAntenna)
 	{
-		if (bCan) { Second.Add({TEXT("Viser ici"), false, [Weak]() { if (Weak.IsValid()) { Weak->AimCellAtView(); } }}); }
-		Second.Add({TEXT("Recentrer"), false, [Weak]() { if (Weak.IsValid()) { Weak->RecenterAntennaView(); } }});
-		Second.Add({TEXT("Quitter"), false, [Weak]() { if (Weak.IsValid()) { Weak->SetAntennaView(false); } }});
+		if (bCan) { Second.Add({TEXT("Aim here"), false, [Weak]() { if (Weak.IsValid()) { Weak->AimCellAtView(); } }}); }
+		Second.Add({TEXT("Recentre"), false, [Weak]() { if (Weak.IsValid()) { Weak->RecenterAntennaView(); } }});
+		Second.Add({TEXT("Leave"), false, [Weak]() { if (Weak.IsValid()) { Weak->SetAntennaView(false); } }});
 	}
 	if (Second.Num() > 0) { Rows.Add(MoveTemp(Second)); }
 
@@ -388,7 +388,7 @@ void AAtlasHUD::DrawHUD()
 
 	// Title + status
 	TArray<FString> Top = {TEXT("AtlasScape")};
-	if (!Pack) { Top.Add(TEXT("Aucun AtlasTilePack dans le niveau")); }
+	if (!Pack) { Top.Add(TEXT("No AtlasTilePack in the level")); }
 	else if (!Pack->IsLoaded()) { Top.Add(FString::Printf(TEXT("%s  (%.0f %%)"), *Pack->GetStatus(), Pack->GetLoadProgress() * 100.f)); }
 	else { Top.Add(Pack->GetStatus()); }
 	DrawPanel(12, 12, Top, Dark);
@@ -409,7 +409,7 @@ void AAtlasHUD::DrawHUD()
 	}
 	else
 	{
-		Hover.Add(TEXT("Survolez la carte pour lire les coordonnees"));
+		Hover.Add(TEXT("Move the mouse over the map to read coordinates"));
 	}
 	DrawPanel(12, -40, Hover, Dark);
 
@@ -420,23 +420,23 @@ void AAtlasHUD::DrawHUD()
 		const AAtlasSite* S = PC->SelectedSite;
 		TArray<FString> Info;
 		Info.Add(FString::Printf(TEXT("Site %s"), *S->SiteId));
-		Info.Add(FString::Printf(TEXT("%.5f, %.5f   sol %.0f m   mat %.0f m"), S->Latitude, S->Longitude, S->GroundAltitudeM, S->MastHeightM));
+		Info.Add(FString::Printf(TEXT("%.5f, %.5f   ground %.0f m   mast %.0f m"), S->Latitude, S->Longitude, S->GroundAltitudeM, S->MastHeightM));
 		if (const FAtlasSector* Sec = PC->GetSelectedCell())
 		{
-			Info[0] = FString::Printf(TEXT("Cellule %s   site %s"), *Sec->Name, *S->SiteId);
-			Info.Add(FString::Printf(TEXT("Bande %s   %.1f MHz"), *Sec->BandLabel(), Sec->FreqMHz) + (Sec->Pci >= 0 ? FString::Printf(TEXT("   PCI %d"), Sec->Pci) : FString()));
-			Info.Add(FString::Printf(TEXT("Azimut %.0f   tilt %.1f meca + %.1f elec"), Sec->AzimuthDeg, Sec->MechTiltDeg, Sec->ElecTiltDeg));
-			Info.Add(PC->bServedKnown ? FString::Printf(TEXT("Zone servie %.1f km2   RSRP moyen %.1f dBm (calcul)"), PC->ServedKm2, PC->ServedRsrpDbm)
-				: FString(TEXT("Couverture non calculee pour cette bande")));
+			Info[0] = FString::Printf(TEXT("Cell %s   site %s"), *Sec->Name, *S->SiteId);
+			Info.Add(FString::Printf(TEXT("Band %s   %.1f MHz"), *Sec->BandLabel(), Sec->FreqMHz) + (Sec->Pci >= 0 ? FString::Printf(TEXT("   PCI %d"), Sec->Pci) : FString()));
+			Info.Add(FString::Printf(TEXT("Azimuth %.0f   tilt %.1f mech + %.1f elec"), Sec->AzimuthDeg, Sec->MechTiltDeg, Sec->ElecTiltDeg));
+			Info.Add(PC->bServedKnown ? FString::Printf(TEXT("Served area %.1f km2   mean RSRP %.1f dBm (computed)"), PC->ServedKm2, PC->ServedRsrpDbm)
+				: FString(TEXT("Coverage not computed for this band")));
 			if (PC->bHoverValid)
 			{
 				const FVector D = PC->HoverWorld - S->GetAntennaWorld();
 				const double Dist = FVector2D(D.X, D.Y).Size() / 100.0;
 				const double Az = FMath::RadiansToDegrees(FMath::Atan2(D.X, -D.Y));
-				Info.Add(FString::Printf(TEXT("Souris : %.0f m, ecart d'azimut %+.0f"), Dist, FMath::FindDeltaAngleDegrees(static_cast<double>(Sec->AzimuthDeg), Az)));
+				Info.Add(FString::Printf(TEXT("Mouse: %.0f m, azimuth offset %+.0f"), Dist, FMath::FindDeltaAngleDegrees(static_cast<double>(Sec->AzimuthDeg), Az)));
 			}
 		}
-		else { Info.Add(TEXT("Choisir une cellule dans la liste, ou cliquer sur une antenne")); }
+		else { Info.Add(TEXT("Choose a cell in the list, or click an antenna")); }
 		DrawPanel(-12, -40, Info, Dark);
 		Bottom -= Info.Num() * LineHeight() + 16.f + 8.f;
 	}
@@ -446,12 +446,12 @@ void AAtlasHUD::DrawHUD()
 	if (PC && PC->SelectedBuildingTile && PC->SelectedBuildingTile->GetBuilding(PC->SelectedBuildingIndex, B))
 	{
 		TArray<FString> Info;
-		Info.Add(TEXT("Batiment"));
+		Info.Add(TEXT("Building"));
 		Info.Add(FString::Printf(TEXT("Id %s"), *B.Id));
 		if (!B.Class.IsEmpty()) { Info.Add(FString::Printf(TEXT("Type %s"), *B.Class)); }
-		Info.Add(FString::Printf(TEXT("Hauteur %.1f m %s"), B.HeightM, B.bHeightKnown ? TEXT("(donnee)") : TEXT("(par defaut)")));
-		if (B.Levels > 0) { Info.Add(FString::Printf(TEXT("Etages %d"), B.Levels)); }
-		Info.Add(FString::Printf(TEXT("Sol %.0f m   toit %.0f m"), B.BaseAltitudeM, B.BaseAltitudeM + B.HeightM));
+		Info.Add(FString::Printf(TEXT("Height %.1f m %s"), B.HeightM, B.bHeightKnown ? TEXT("(from data)") : TEXT("(default)")));
+		if (B.Levels > 0) { Info.Add(FString::Printf(TEXT("Floors %d"), B.Levels)); }
+		Info.Add(FString::Printf(TEXT("Ground %.0f m   roof %.0f m"), B.BaseAltitudeM, B.BaseAltitudeM + B.HeightM));
 		if (Pack)
 		{
 			double Lat, Lon, Alt;
@@ -459,7 +459,7 @@ void AAtlasHUD::DrawHUD()
 			Info.Add(FString::Printf(TEXT("%.5f, %.5f"), Lat, Lon));
 		}
 		if (!B.Source.IsEmpty()) { Info.Add(FString::Printf(TEXT("Source %s"), *B.Source)); }
-		Info.Add(FString::Printf(TEXT("Tuile %s"), *PC->SelectedBuildingTile->TileName));
+		Info.Add(FString::Printf(TEXT("Tile %s"), *PC->SelectedBuildingTile->TileName));
 		DrawPanel(-12, Bottom, Info, Dark);
 	}
 
@@ -470,8 +470,8 @@ void AAtlasHUD::DrawHUD()
 		TArray<FString> Info;
 		Info.Add(FString::Printf(TEXT("%s - %s"), *L.Category, *L.Label));
 		if (!L.Class.IsEmpty() || !L.Subtype.IsEmpty()) { Info.Add(FString::Printf(TEXT("Type %s / %s"), *L.Subtype, *L.Class)); }
-		Info.Add(FString::Printf(TEXT("Hauteur %.1f m %s"), L.HeightM, L.bHeightKnown ? TEXT("(donnee)") : TEXT("(par defaut)")));
-		Info.Add(FString::Printf(TEXT("Sol %.0f m   haut %.0f m"), L.BaseAltitudeM, L.BaseAltitudeM + L.HeightM));
+		Info.Add(FString::Printf(TEXT("Height %.1f m %s"), L.HeightM, L.bHeightKnown ? TEXT("(from data)") : TEXT("(default)")));
+		Info.Add(FString::Printf(TEXT("Ground %.0f m   top %.0f m"), L.BaseAltitudeM, L.BaseAltitudeM + L.HeightM));
 		if (Pack)
 		{
 			double Lat, Lon, Alt;
@@ -525,9 +525,9 @@ void AAtlasHUD::DrawHUD()
 	}
 
 	// Help and attribution
-	TArray<FString> Help = {TEXT("Clic gauche + glisser : deplacer   Clic droit + glisser : pivoter   Molette : zoom   Clic sur un site ou une antenne : selection   Origine : vue d'ensemble")};
-	if (Pack && Pack->HasCoverage()) { Help.Add(TEXT("C : couche de couverture suivante   B : afficher ou masquer les batiments")); }
-	if (Pack && Pack->GetSites().Num() > 0) { Help.Add(bAntenna ? TEXT("V : quitter la vue   N : cellule suivante   Clic sur le sol ou un batiment : RSRP predit") : TEXT("V : vue depuis l'antenne   N : cellule suivante")); }
+	TArray<FString> Help = {TEXT("Left drag: move   Right drag: rotate   Wheel: zoom   Click a site or an antenna: select   Home: overview")};
+	if (Pack && Pack->HasCoverage()) { Help.Add(TEXT("C: next coverage layer   B: show or hide buildings")); }
+	if (Pack && Pack->GetSites().Num() > 0) { Help.Add(bAntenna ? TEXT("V: leave the view   N: next cell   Click the ground or a building: predicted RSRP") : TEXT("V: view from the antenna   N: next cell")); }
 	if (Pack && !Pack->GetAttribution().IsEmpty()) { Help.Add(Pack->GetAttribution()); }
 	DrawPanel(-12, 12, Help, FLinearColor(0.02f, 0.05f, 0.1f, 0.55f));
 	if (PC && Pack && Pack->IsLoaded()) { DrawPicker(*PC, *Pack); }

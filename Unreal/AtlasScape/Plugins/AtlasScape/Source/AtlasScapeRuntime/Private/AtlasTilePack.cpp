@@ -50,24 +50,6 @@ namespace
 		return FString(Conv.Length(), Conv.Get());
 	}
 
-	const TCHAR* FrenchClutterName(int32 Code)
-	{
-		switch (Code)
-		{
-		case 10: return TEXT("Arbres / foret");
-		case 20: return TEXT("Broussailles");
-		case 30: return TEXT("Prairie");
-		case 40: return TEXT("Cultures");
-		case 50: return TEXT("Bati");
-		case 60: return TEXT("Sol nu");
-		case 70: return TEXT("Neige");
-		case 80: return TEXT("Eau");
-		case 90: return TEXT("Zone humide");
-		case 95: return TEXT("Mangrove");
-		case 100: return TEXT("Mousses");
-		default: return nullptr;
-		}
-	}
 }
 
 AAtlasTilePack::AAtlasTilePack()
@@ -268,7 +250,7 @@ void AAtlasTilePack::UpdateEditorCursorInfo()
 	FVector Hit;
 	if (!RaycastTerrain(Origin, Dir, Hit))
 	{
-		EditorCursorInfo = TEXT("Hors carte");
+		EditorCursorInfo = TEXT("Outside the map");
 	}
 	else
 	{
@@ -289,11 +271,11 @@ void AAtlasTilePack::StartLoading()
 	FString Pack;
 	if (FParse::Value(FCommandLine::Get(), TEXT("AtlasPack="), Pack)) { PackDirectory = TEXT("TilePack") / Pack; }
 	bStarted = true;
-	Status = TEXT("Lecture de georef.json");
+	Status = TEXT("Reading georef.json");
 	ReadFileAsync(TEXT("georef.json"), [this](bool bOk, const TArray<uint8>& Bytes)
 	{
 		if (bOk) { OnGeoref(Bytes); }
-		else { Status = FString::Printf(TEXT("georef.json introuvable dans Content/%s"), *PackDirectory); }
+		else { Status = FString::Printf(TEXT("georef.json not found in Content/%s"), *PackDirectory); }
 	});
 }
 
@@ -302,7 +284,7 @@ void AAtlasTilePack::OnGeoref(const TArray<uint8>& Bytes)
 	TSharedPtr<FJsonObject> J;
 	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(BytesToString(Bytes)), J) || !J.IsValid())
 	{
-		Status = TEXT("georef.json invalide");
+		Status = TEXT("invalid georef.json");
 		return;
 	}
 	const TSharedPtr<FJsonObject> O = J->GetObjectField(TEXT("origin_wgs84"));
@@ -420,7 +402,7 @@ void AAtlasTilePack::OnGeoref(const TArray<uint8>& Bytes)
 	{
 		ReadFileAsync(CoverageFile, [this](bool bOk, const TArray<uint8>& B) { if (bOk) { OnCoverageIndex(B); } });
 	}
-	Status = FString::Printf(TEXT("Chargement de %d fichiers"), TotalFiles);
+	Status = FString::Printf(TEXT("Loading %d files"), TotalFiles);
 }
 
 void AAtlasTilePack::OnClutter(const TArray<uint8>& Bytes)
@@ -442,7 +424,7 @@ void AAtlasTilePack::OnCoverageIndex(const TArray<uint8>& Bytes)
 {
 	if (!Coverage.ParseIndex(BytesToString(Bytes)))
 	{
-		UE_LOG(LogAtlasScape, Warning, TEXT("coverage.json invalide"));
+		UE_LOG(LogAtlasScape, Warning, TEXT("invalid coverage.json"));
 		return;
 	}
 	// Optional: what is needed to compute again (written by scripts/build_area.py). The inputs are local files.
@@ -459,7 +441,7 @@ void AAtlasTilePack::OnCoverageIndex(const TArray<uint8>& Bytes)
 			if (FPaths::IsRelative(Path)) { Path = FPaths::ConvertRelativePathToFull(FPaths::ConvertRelativePathToFull(DiskPath(TEXT(""))), Path); }
 			if (!FPaths::FileExists(Path) && !FPaths::DirectoryExists(Path))
 			{
-				UE_LOG(LogAtlasScape, Log, TEXT("Pas de recalcul : donnees absentes (%s). Lancer scripts/build_area.py."), Key);
+				UE_LOG(LogAtlasScape, Log, TEXT("No recalculation: missing data (%s). Run scripts/build_area.py."), Key);
 				Options.Reset();
 				break;
 			}
@@ -478,7 +460,7 @@ void AAtlasTilePack::OnCoverageIndex(const TArray<uint8>& Bytes)
 		ReadFileAsync(File, [this, i, File](bool bOk, const TArray<uint8>& B)
 		{
 			if (!bOk) { return; }
-			if (!Coverage.SetCodes(i, B)) { UE_LOG(LogAtlasScape, Warning, TEXT("%s: image de couverture invalide"), *File); return; }
+			if (!Coverage.SetCodes(i, B)) { UE_LOG(LogAtlasScape, Warning, TEXT("%s: invalid coverage image"), *File); return; }
 			BaseCoverage = Coverage;
 			if (Coverage.Layers[i].Id == CoverageLayer) { ApplyCoverage(); }
 		});
@@ -568,7 +550,7 @@ FString AAtlasTilePack::SettingsPath() const
 {
 	FString File;
 	if (FParse::Value(FCommandLine::Get(), TEXT("AtlasSettings="), File)) { return File; }
-	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("AtlasScape"), FPaths::GetCleanFilename(PackDirectory) + TEXT("_antennes.csv")));
+	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("AtlasScape"), FPaths::GetCleanFilename(PackDirectory) + TEXT("_antennas.csv")));
 }
 
 bool AAtlasTilePack::HasUnsavedAntennas() const
@@ -605,12 +587,12 @@ bool AAtlasTilePack::SaveAntennas()
 	if (!FFileHelper::SaveStringToFile(Text, *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) || !IFileManager::Get().Move(*File, *Temp, true))
 	{
 		SaveError = File;
-		UE_LOG(LogAtlasScape, Warning, TEXT("Enregistrement impossible : %s"), *File);
+		UE_LOG(LogAtlasScape, Warning, TEXT("Could not save: %s"), *File);
 		return false;
 	}
 	SaveError.Reset();
 	SavedAntennas = MoveTemp(Next);
-	UE_LOG(LogAtlasScape, Log, TEXT("Reglages enregistres : %s"), *File);
+	UE_LOG(LogAtlasScape, Log, TEXT("Settings saved: %s"), *File);
 	return true;
 }
 
@@ -680,7 +662,7 @@ void AAtlasTilePack::OnComputed(const FAtlasRadioResult& Result, bool bChanged)
 	if (!Result.Error.IsEmpty())
 	{
 		ComputeError = Result.Error;
-		UE_LOG(LogAtlasScape, Warning, TEXT("Recalcul impossible : %s"), *Result.Error);
+		UE_LOG(LogAtlasScape, Warning, TEXT("Recalculation failed: %s"), *Result.Error);
 		if (Result.Cols == 0 && !bNewCoverage) { Radio.Reset(); }   // try to open the files again next time
 		bComputeAgain = false;
 		return;
@@ -700,7 +682,7 @@ void AAtlasTilePack::OnComputed(const FAtlasRadioResult& Result, bool bChanged)
 			UpdateDifference();
 			ApplyCoverage();
 		}
-		else { ComputeError = TEXT("la grille du calcul ne correspond pas a la carte"); }
+		else { ComputeError = TEXT("the computed grid does not match the map"); }
 	}
 	if (bComputeAgain) { StartCompute(); }
 }
@@ -748,7 +730,7 @@ FString AAtlasTilePack::CoverageTextAt(const FVector& World) const
 	double E, N;
 	WorldToLocalM(World, E, N);
 	uint8 Code = 0;
-	return Coverage.CodeAt(*Layer, E, N, Code) ? Layer->Describe(Code) : FString(TEXT("Hors calcul"));
+	return Coverage.CodeAt(*Layer, E, N, Code) ? Layer->Describe(Code) : FString(TEXT("Not computed"));
 }
 
 bool AAtlasTilePack::LevelsAt(const FVector& World, bool bBefore, float& RsrpDbm, float& SinrDb, FString& BestCell) const
@@ -835,7 +817,7 @@ void AAtlasTilePack::OnLandmarks(const TArray<uint8>& Bytes)
 			{
 				Cat.Color = FLinearColor((*Rgb)[0]->AsNumber(), (*Rgb)[1]->AsNumber(), (*Rgb)[2]->AsNumber());
 			}
-			Cat.bShowLabels = Name != TEXT("Energie") && Name != TEXT("Port") && Name != TEXT("Telecom");
+			Cat.bShowLabels = Name != TEXT("Energy") && Name != TEXT("Port") && Name != TEXT("Telecom");
 			LandmarkCategories.Add(Cat);
 		}
 	}
@@ -896,7 +878,7 @@ void AAtlasTilePack::OnTileFile(const FPendingFile& File, const TArray<uint8>& B
 		for (const FAtlasLandmarkCategory& C : LandmarkCategories) { if (C.Name == I.Category) { L->Color = C.Color; } }
 #if WITH_EDITOR
 		L->SetActorLabel(FString::Printf(TEXT("%s_%s"), *I.Category, *I.Label.Left(60)));
-		L->SetFolderPath(*FString::Printf(TEXT("AtlasScape/Reperes/%s"), *I.Category));
+		L->SetFolderPath(*FString::Printf(TEXT("AtlasScape/Landmarks/%s"), *I.Category));
 #endif
 		L->SetMesh(Data, ResolveMaterial(BuildingMaterial, TEXT("/Game/AtlasScape/M_AtlasBuilding.M_AtlasBuilding")), bPickableBuildings);
 		Landmarks.Add(L);
@@ -926,8 +908,8 @@ void AAtlasTilePack::OnTileFile(const FPendingFile& File, const TArray<uint8>& B
 		B->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
 		B->TileName = Tile.Name;
 #if WITH_EDITOR
-		B->SetActorLabel(FString::Printf(TEXT("Batiments_%s"), *Tile.Name));
-		B->SetFolderPath(TEXT("AtlasScape/Batiments"));
+		B->SetActorLabel(FString::Printf(TEXT("Buildings_%s"), *Tile.Name));
+		B->SetFolderPath(TEXT("AtlasScape/Buildings"));
 #endif
 		B->SetMesh(Data, ResolveMaterial(BuildingMaterial, TEXT("/Game/AtlasScape/M_AtlasBuilding.M_AtlasBuilding")),
 			BuildingColor, bPickableBuildings);
@@ -974,8 +956,8 @@ void AAtlasTilePack::OnTileFile(const FPendingFile& File, const TArray<uint8>& B
 	Ground->MinAltitudeM = static_cast<float>(Box.Min.Z / 100.0);
 	Ground->MaxAltitudeM = static_cast<float>(Box.Max.Z / 100.0);
 #if WITH_EDITOR
-	Ground->SetActorLabel(FString::Printf(TEXT("Sol_%s"), *Tile.Name));
-	Ground->SetFolderPath(TEXT("AtlasScape/Sol"));
+	Ground->SetActorLabel(FString::Printf(TEXT("Ground_%s"), *Tile.Name));
+	Ground->SetFolderPath(TEXT("AtlasScape/Ground"));
 #endif
 	GroundTiles.Add(Ground);
 	UProceduralMeshComponent* Mesh = Ground->GetMesh();
@@ -1119,12 +1101,12 @@ bool AAtlasTilePack::LoadNextFile()
 		{
 			if (bOk) { OnTileFile(File, Bytes); }
 			++DoneFiles;
-			Status = FString::Printf(TEXT("Chargement %d / %d"), DoneFiles, TotalFiles);
+			Status = FString::Printf(TEXT("Loading %d / %d"), DoneFiles, TotalFiles);
 		});
 		return true;
 	}
 	bLoaded = true;
-	Status = FString::Printf(TEXT("Carte chargee : %d tuiles"), Tiles.Num());
+	Status = FString::Printf(TEXT("Map loaded: %d tiles"), Tiles.Num());
 	if (bLoadSites && !SitesFile.IsEmpty())
 	{
 		ReadFileAsync(SitesFile, [this](bool bOk, const TArray<uint8>& Bytes)
@@ -1229,7 +1211,7 @@ void AAtlasTilePack::OnSites(const TArray<uint8>& Bytes)
 		Site->FinishSpawning(Xf);
 		SiteActors.Add(Site);
 	}
-	Status = FString::Printf(TEXT("Carte chargee : %d tuiles, %d sites (%d hors zone)"), Tiles.Num(), SiteActors.Num(), Outside);
+	Status = FString::Printf(TEXT("Map loaded: %d tiles, %d sites (%d outside the area)"), Tiles.Num(), SiteActors.Num(), Outside);
 }
 
 void AAtlasTilePack::OnCells(const TArray<uint8>& Bytes)
@@ -1237,7 +1219,7 @@ void AAtlasTilePack::OnCells(const TArray<uint8>& Bytes)
 	TSharedPtr<FJsonObject> J;
 	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(BytesToString(Bytes)), J) || !J.IsValid())
 	{
-		UE_LOG(LogAtlasScape, Warning, TEXT("cells.json invalide"));
+		UE_LOG(LogAtlasScape, Warning, TEXT("invalid cells.json"));
 		return;
 	}
 	auto FindSite = [this](const FString& Id) -> AAtlasSite*
@@ -1308,8 +1290,8 @@ AAtlasRoadLayer* AAtlasTilePack::FindOrSpawnRoadLayer(const FString& Name)
 		if (Info.Name == Name) { Layer->WidthM = Info.WidthM; Layer->Color = Info.Color; }
 	}
 #if WITH_EDITOR
-	Layer->SetActorLabel(FString::Printf(TEXT("Routes_%s"), *Name));
-	Layer->SetFolderPath(TEXT("AtlasScape/Routes"));
+	Layer->SetActorLabel(FString::Printf(TEXT("Roads_%s"), *Name));
+	Layer->SetFolderPath(TEXT("AtlasScape/Roads"));
 #endif
 	RoadLayers.Add(Layer);
 	return Layer;
@@ -1468,7 +1450,6 @@ int32 AAtlasTilePack::ClutterAt(const FVector& World) const
 
 FString AAtlasTilePack::ClutterName(int32 Code) const
 {
-	if (const TCHAR* Fr = FrenchClutterName(Code)) { return Fr; }
 	if (const FString* Name = ClutterNames.Find(Code)) { return *Name; }
 	return Code == 0 ? FString(TEXT("-")) : FString::FromInt(Code);
 }

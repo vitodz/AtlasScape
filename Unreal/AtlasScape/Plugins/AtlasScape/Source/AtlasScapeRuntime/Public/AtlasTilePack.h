@@ -133,7 +133,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") bool CompareAreas(const FString& SectorName, float& CellBefore, float& CellAfter, float& MapBefore, float& MapAfter) const;
 	// Number of cells of the grid whose value differs from the coverage of the pack (for tests).
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") int32 CountChangedPixels(const FString& LayerId) const;
-	// Keeps the azimuth and tilt of every changed cell for the next time (Saved/AtlasScape/<pack>_antennes.csv).
+	// Keeps the azimuth and tilt of every changed cell for the next time (Saved/AtlasScape/<pack>_antennas.csv).
 	// The files of the pack are not changed, so "before" and "undo" still work. -AtlasSettings=<file> uses another file.
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") bool SaveAntennas();
 	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") bool HasUnsavedAntennas() const;

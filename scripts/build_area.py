@@ -12,7 +12,7 @@ An area is a small JSON file: copy areas/tlemcen.json, change the name and the c
 Steps: download terrain, land cover and buildings (once, kept in Data/), build the 3D tile pack,
 compute the coverage, drape it on the map, and install the map in viewer/.
 
-Your own sites stay private: with --sites, the map goes to a folder ending in "_prive",
+Your own sites stay private: with --sites, the map goes to a folder ending in "_private",
 which Git ignores. CSV files saved by Excel (";" and decimal commas) are accepted.
 Needs: pip install -r scripts/requirements.txt, and the compiled engine (see README).
 """
@@ -171,7 +171,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("area", help="area file, e.g. areas/tlemcen.json")
     ap.add_argument("--sites", help="your own sites CSV (the result stays out of Git)")
-    ap.add_argument("--info", help="JSON with cell and KPI details shown in the viewer (see docs/nouvelle-zone.fr.md)")
+    ap.add_argument("--info", help="JSON with cell and KPI details shown in the viewer (see docs/new-area.md)")
     ap.add_argument("--antennas", help="folder with your .msi antenna files")
     ap.add_argument("--engine", help="path of the atlasscape program (default: found in build/)")
     ap.add_argument("--rebuild-map", action="store_true", help="download and build the map again")
@@ -183,8 +183,8 @@ def main():
     area_id = os.path.splitext(os.path.basename(args.area))[0]
     if not re.fullmatch(r"[A-Za-z0-9_-]+", area_id):
         sys.exit("The area file name may only contain letters, digits, - and _")
-    if area_id.endswith("_prive"):
-        sys.exit("Names ending in _prive are reserved for maps with your own sites")
+    if area_id.endswith(("_private", "_prive")):
+        sys.exit("Names ending in _private or _prive are reserved for maps with your own sites")
     center, size_m = area["center"], area["size_km"] * 1000.0
     radius, res = area.get("radius_m", 8000), area.get("resolution_m", 25)
     antennas = os.path.abspath(args.antennas) if args.antennas else None
@@ -205,7 +205,7 @@ def main():
     pack = os.path.join(PACKS, area_id)
     if args.sites:
         # Your own sites: everything stays in a folder that Git ignores.
-        private = pack + "_prive"
+        private = pack + "_private"
         if (not args.rebuild_map and pack_matches(pack, area["center"], area["size_km"]) and
                 not pack_matches(private, area["center"], area["size_km"])):
             shutil.copytree(pack, private, dirs_exist_ok=True)

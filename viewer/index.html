@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AtlasScape 3D</title>
-<meta name="claude:search" content="Visionneuse 3D de planification radio : relief, fond de carte et bâtiments en boîtes grises d'une ville, navigables comme une carte classique. Sous la souris s'affichent latitude, longitude, altitude et occupation du sol ; des sites radio avec pylônes et antennes orientées sont cliquables. Ressemble à une vue 3D de type Google Earth ou Atoll.">
+<meta name="claude:search" content="3D radio planning viewer: terrain, base map and grey-box buildings of a city, navigated like an ordinary map. Latitude, longitude, altitude and land cover are shown under the mouse; radio sites with masts and oriented antennas can be clicked. Looks like a Google Earth or Atoll 3D view.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -68,32 +68,32 @@ select:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
 </head>
 <body>
 <div id="view"></div>
-<header><h1 id="title">AtlasScape</h1><p>Relief, bâtiments, sites et couverture radio.<span id="demo" hidden> Sites de démonstration fictifs.</span></p></header>
+<header><h1 id="title">AtlasScape</h1><p>Terrain, buildings, sites and radio coverage.<span id="demo" hidden> Fictitious demo sites.</span></p></header>
 <section id="pick" class="card" hidden>
-  <label for="pSite">Site</label><label for="pCell">Cellule</label>
+  <label for="pSite">Site</label><label for="pCell">Cell</label>
   <select id="pSite"></select><select id="pCell" disabled></select>
-  <button id="povGo" disabled>Voir depuis l'antenne</button>
+  <button id="povGo" disabled>View from the antenna</button>
 </section>
 <section id="layers" class="card">
-  <h2>Couches</h2>
+  <h2>Layers</h2>
   <div id="covBox" hidden>
-    <label for="cov">Couverture radio</label>
-    <select id="cov"><option value="">Aucune</option></select>
+    <label for="cov">Radio coverage</label>
+    <select id="cov"><option value="">None</option></select>
     <div id="covOpt">
-      <label for="covO">Opacité : <b id="covOV">70 %</b></label>
+      <label for="covO">Opacity: <b id="covOV">70%</b></label>
       <input type="range" id="covO" min="10" max="100" value="70">
       <ul id="legend"></ul>
-      <p class="note">Modèle non calibré</p>
+      <p class="note">Model not calibrated</p>
     </div>
   </div>
-  <label><input type="checkbox" id="lyB" checked> Bâtiments (boîtes grises)</label>
-  <label><input type="checkbox" id="lyS" checked> Sites radio</label>
-  <label><input type="checkbox" id="lyL" checked> Noms des sites</label>
-  <label for="scale">Taille des pylônes : <b id="scaleV">×6</b></label>
+  <label><input type="checkbox" id="lyB" checked> Buildings (grey boxes)</label>
+  <label><input type="checkbox" id="lyS" checked> Radio sites</label>
+  <label><input type="checkbox" id="lyL" checked> Site names</label>
+  <label for="scale">Mast size: <b id="scaleV">×6</b></label>
   <input type="range" id="scale" min="1" max="20" value="6">
   <p class="note" id="siteN"></p>
-  <button id="home">Vue d'ensemble</button>
-  <p class="note">Glisser : déplacer · Clic droit : pivoter · Molette : zoom · Clic sur un site ou une antenne : sélection</p>
+  <button id="home">Overview</button>
+  <p class="note">Drag: move · Right drag: rotate · Wheel: zoom · Click a site or an antenna: select</p>
 </section>
 <section id="hud" class="card" aria-live="polite">
   <dl>
@@ -105,13 +105,13 @@ select:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
     <dt class="cov" hidden id="hCovT"></dt><dd class="cov" hidden id="hCov">—</dd>
   </dl>
 </section>
-<section id="info" class="card"><button class="x" id="infoX" aria-label="Fermer">×</button><h2 id="infoT"></h2><div id="infoB"></div></section>
-<div id="pov" hidden><div class="lobe" id="lobe"><b>Lobe principal 65° × 10°</b></div>
-  <div class="bar"><label>Azimut <input type="range" id="povAz" min="0" max="359" step="1"><b id="povA"></b></label>
+<section id="info" class="card"><button class="x" id="infoX" aria-label="Close">×</button><h2 id="infoT"></h2><div id="infoB"></div></section>
+<div id="pov" hidden><div class="lobe" id="lobe"><b>Main lobe 65° × 10°</b></div>
+  <div class="bar"><label>Azimuth <input type="range" id="povAz" min="0" max="359" step="1"><b id="povA"></b></label>
   <label>Tilt <input type="range" id="povTi" min="-60" max="85" step="0.5"><b id="povT"></b></label>
-  <button id="povC">Recentrer</button><button id="povX">Quitter la vue</button></div></div>
-<div id="attr">Relief : Copernicus DEM GLO-30 · Occupation du sol : ESA WorldCover 2021 (CC-BY 4.0) · Bâtiments : © OpenStreetMap contributors, Overture Maps Foundation (ODbL)</div>
-<div id="load"><div><b>Chargement de la carte 3D…</b><div id="bar"><i></i></div><p class="note" id="loadT">Préparation</p></div></div>
+  <button id="povC">Recentre</button><button id="povX">Leave the view</button></div></div>
+<div id="attr">Terrain: Copernicus DEM GLO-30 · Land cover: ESA WorldCover 2021 (CC-BY 4.0) · Buildings: © OpenStreetMap contributors, Overture Maps Foundation (ODbL)</div>
+<div id="load"><div><b>Loading the 3D map…</b><div id="bar"><i></i></div><p class="note" id="loadT">Preparing</p></div></div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -119,7 +119,6 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MapControls} from 'three/addons/controls/MapControls.js';
 {
 const $ = id => document.getElementById(id);
-const CLUTTER_FR = {10:'Arbres / forêt',20:'Broussailles',30:'Prairie',40:'Cultures',50:'Bâti',60:'Sol nu',70:'Neige',80:'Eau',90:'Zone humide',95:'Mangrove',100:'Mousses'};
 
 // ---------- WGS84 <-> UTM (same formulas as AtlasScape Core)
 const A=6378137, F=1/298.257223563, K0=0.9996, E2=F*(2-F), EP2=E2/(1-E2), D2R=Math.PI/180;
@@ -156,9 +155,9 @@ let geo, clu=null;
 
 // ---------- loading with real progress
 let recv=0, done=0, total=0;
-function progress(msg){ $('bar').firstElementChild.style.width=(total?100*done/total:0)+'%'; $('loadT').textContent=msg||`${done}/${total} fichiers · ${(recv/1048576).toFixed(1)} Mo reçus`; }
+function progress(msg){ $('bar').firstElementChild.style.width=(total?100*done/total:0)+'%'; $('loadT').textContent=msg||`${done}/${total} files · ${(recv/1048576).toFixed(1)} MB received`; }
 async function fetchBuf(url){
-  const r=await fetch(url); if(!r.ok) throw new Error(url+' : '+r.status);
+  const r=await fetch(url); if(!r.ok) throw new Error(url+': '+r.status);
   const rd=r.body.getReader(), parts=[]; let n=0;
   for(;;){const {done:d,value}=await rd.read(); if(d)break; parts.push(value); n+=value.length; recv+=value.length; progress();}
   const out=new Uint8Array(n); let o=0; for(const p of parts){out.set(p,o);o+=p.length;}
@@ -224,9 +223,9 @@ function covTexture(l){
 function showCoverage(id){
   covLayer=cov?.layers.find(l=>l.id===id)||null;
   $('covOpt').hidden=!covLayer; for(const k of ['hCovT','hCov']) $(k).hidden=!covLayer;
-  covU.covMix.value=covLayer?$('covO').value/100:0; $('covOV').textContent=$('covO').value+' %';
+  covU.covMix.value=covLayer?$('covO').value/100:0; $('covOV').textContent=$('covO').value+'%';
   if(!covLayer) return;
-  covU.covMap.value=covTexture(covLayer); $('hCovT').textContent=covLayer.id==='best_server'?'Serveur':covLayer.id.toUpperCase(); $('hCov').textContent='—';
+  covU.covMap.value=covTexture(covLayer); $('hCovT').textContent=covLayer.id==='best_server'?'Server':covLayer.id.toUpperCase(); $('hCov').textContent='—';
   let items=covLayer.legend;
   if(covLayer.sectors){ const seen=new Set(covLayer.codes); items=covLayer.sectors.filter((s,i)=>seen.has(i+1)); }
   $('legend').replaceChildren(...items.map(e=>{ const li=document.createElement('li'), i=document.createElement('i');
@@ -235,7 +234,7 @@ function showCoverage(id){
 function coverageAt(x,z){
   const g=cov.grid, c=Math.floor((x-g.min_e)/g.res_m), r=Math.floor((g.min_n+g.rows*g.res_m+z)/g.res_m);
   if(c<0||r<0||c>=g.cols||r>=g.rows) return '—';
-  const code=covLayer.codes[r*g.cols+c]; if(!code) return 'Pas de service';
+  const code=covLayer.codes[r*g.cols+c]; if(!code) return 'No service';
   return covLayer.sectors?covLayer.sectors[code-1].name:covValue(covLayer,code).toFixed(1)+' '+covLayer.unit;
 }
 
@@ -265,7 +264,7 @@ async function start(){
       for(const l of cov.layers){ l.codes=await grayPixels(await fetchBuf(url(l.file))); $('cov').add(new Option(l.label,l.id)); }
       const g=cov.grid; covU.covBox.value.set(g.min_e,-(g.min_n+g.rows*g.res_m),g.cols*g.res_m,g.rows*g.res_m);
       $('covBox').hidden=false; $('cov').value=cov.layers[0].id; showCoverage($('cov').value);
-    }catch(e){ console.warn('Couverture ignorée :',e); cov=null; showCoverage(''); }
+    }catch(e){ console.warn('Coverage ignored:',e); cov=null; showCoverage(''); }
   }
   // terrain first (needed to set the sites on the ground), then buildings, 4 at a time
   const queue=files.slice().sort((a,b)=>a[0]===b[0]?0:a[0]==='t'?-1:1);
@@ -300,7 +299,7 @@ async function start(){
     const m=siteMesh(s); m.position.set(s.x,s.ground,s.z); sites.add(m);
     const el=document.createElement('button'); el.className='lbl'; el.textContent=s.id; el.addEventListener('click',()=>showSite(m)); view.appendChild(el); labels.push([el,m]);
   }
-  $('siteN').textContent=`${sites.children.length} site(s) sur la carte`+(outside?`, ${outside} hors zone`:'');
+  $('siteN').textContent=`${sites.children.length} site(s) on the map`+(outside?`, ${outside} outside the area`:'');
   fillPick(); applyScale(); home(); $('load').remove();
 }
 
@@ -327,7 +326,7 @@ function updateHud(){
   $('hUtm').textContent=`${geo.projection.zone}N ${E.toFixed(0)} E · ${N.toFixed(0)} N`;
   let c='—';
   if(clu){ const g=geo.clutter, ci=Math.floor((hit.point.x-g.min_e)/g.res_m), ri=Math.floor((g.min_n+g.rows*g.res_m-(-hit.point.z))/g.res_m);
-    if(ci>=0&&ri>=0&&ci<g.cols&&ri<g.rows){ const v=clu[ri*g.cols+ci]; c=(CLUTTER_FR[v]||g.classes[v]||'?')+' ('+v+')'; } }
+    if(ci>=0&&ri>=0&&ci<g.cols&&ri<g.rows){ const v=clu[ri*g.cols+ci]; c=(g.classes[v]||'?')+' ('+v+')'; } }
   $('hClu').textContent=c;
   if(covLayer) $('hCov').textContent=coverageAt(hit.point.x,hit.point.z);
   pointFromCell(hit.point);
@@ -347,21 +346,21 @@ renderer.domElement.addEventListener('click',e=>{
 });
 let cell=null, info=null, infoText='';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const fmt=v=>v==null?'—':(+v).toLocaleString('fr-FR',{maximumFractionDigits:2});
+const fmt=v=>v==null?'—':(+v).toLocaleString('en-GB',{maximumFractionDigits:2});
 async function loadInfo(){ // true if the details changed
   try{ const r=await fetch('pack/cells.json',{cache:'no-store'}); if(!r.ok) return false;
     const t=await r.text(); if(t===infoText) return false; info=JSON.parse(t); infoText=t; return true;
-  }catch(e){ console.warn('cells.json ignoré :',e); return false; }
+  }catch(e){ console.warn('cells.json ignored:',e); return false; }
 }
 function cellButtons(s){
-  const bands=new Map(); for(const c of s.cells){ const b=c.band||(c.f?c.f+' MHz':'Cellules'); bands.set(b,[...(bands.get(b)||[]),c]); }
+  const bands=new Map(); for(const c of s.cells){ const b=c.band||(c.f?c.f+' MHz':'Cells'); bands.set(b,[...(bands.get(b)||[]),c]); }
   return [...bands].map(([b,l])=>`<h3>${esc(b)}</h3><div class="cells">${l.map(c=>`<button data-c="${s.cells.indexOf(c)}" aria-pressed="${c===cell}">${esc(c.name)}</button>`).join('')}</div>`).join('');
 }
 function kpiTable(s){
   const k=info?.sites?.[s.id]?.kpi; if(!k?.rows?.length) return '';
   const last=k.rows[k.rows.length-1], mean=i=>{ const v=k.rows.map(r=>r[i]).filter(x=>x!=null); return v.length?v.reduce((a,b)=>a+b,0)/v.length:null; };
-  const day=last[0].split('-').reverse().join('/');
-  return `<p class="note">${esc(k.scope)}</p><table><tr><th></th><th>${esc(day)}</th><th>Moy. ${k.rows.length} j</th></tr>${
+  const day=last[0];
+  return `<p class="note">${esc(k.scope)}</p><table><tr><th></th><th>${esc(day)}</th><th>Mean, ${k.rows.length} days</th></tr>${
     k.columns.map((c,i)=>`<tr><td>${esc(c.label)}</td><td>${fmt(last[i+1])} ${esc(c.unit)}</td><td>${fmt(mean(i+1))}</td></tr>`).join('')}</table>`;
 }
 function servedBy(name){ // best-server area of a cell and its mean level
@@ -373,14 +372,14 @@ function servedBy(name){ // best-server area of a cell and its mean level
 function renderInfo(){
   if(!selected) return; const s=selected.userData, c=cell, name=info?.sites?.[s.id]?.name;
   $('infoT').textContent=c?c.name:s.id;
-  let h=`<p class="note">${c?esc(s.id)+' · ':''}${name?esc(name)+' · ':''}${s.lat.toFixed(5)}°, ${s.lon.toFixed(5)}° · sol ${s.ground.toFixed(0)} m</p>`;
+  let h=`<p class="note">${c?esc(s.id)+' · ':''}${name?esc(name)+' · ':''}${s.lat.toFixed(5)}°, ${s.lon.toFixed(5)}° · ground ${s.ground.toFixed(0)} m</p>`;
   if(c){
     const v=servedBy(c.name), row=(a,b)=>`<tr><td>${a}</td><td>${b}</td></tr>`;
     h+=`<table>${
-      (c.band?row('Bande',esc(c.band)):'')+row('Fréquence DL',esc(c.f)+' MHz')+(c.pci!=null?row('PCI',esc(c.pci)):'')+
-      row('Azimut',esc(c.az)+'°')+row('Tilt (méca. + élec.)',`${esc(c.mt)}° + ${esc(c.et)}°`)+row('Hauteur',esc(s.h)+' m')+
-      (v?row('Zone servie (calcul)',fmt(v.km2)+' km²')+row('RSRP moyen (calcul)',fmt(v.mean)+' dBm'):row('Couverture','non calculée pour cette bande'))}</table>
-     <h3>Sous la souris</h3><table>${row('Distance','<span id="pD">—</span>')+row("Écart d'azimut",'<span id="pA">—</span>')+row('Écart vertical au faisceau','<span id="pV">—</span>')}</table>`;
+      (c.band?row('Band',esc(c.band)):'')+row('DL frequency',esc(c.f)+' MHz')+(c.pci!=null?row('PCI',esc(c.pci)):'')+
+      row('Azimuth',esc(c.az)+'°')+row('Tilt (mech. + elec.)',`${esc(c.mt)}° + ${esc(c.et)}°`)+row('Height',esc(s.h)+' m')+
+      (v?row('Served area (computed)',fmt(v.km2)+' km²')+row('Mean RSRP (computed)',fmt(v.mean)+' dBm'):row('Coverage','not computed for this band'))}</table>
+     <h3>Under the mouse</h3><table>${row('Distance','<span id="pD">—</span>')+row("Azimuth offset",'<span id="pA">—</span>')+row('Vertical offset from the beam','<span id="pV">—</span>')}</table>`;
   }
   const k=kpiTable(s);
   $('infoB').innerHTML=h+(c?'':cellButtons(s))+(k?`<details><summary>KPI</summary>${k}</details>`:'');
@@ -411,13 +410,13 @@ for(const n of ['pointerdown','wheel']) renderer.domElement.addEventListener(n,(
 
 // ---------- site and cell lists, always visible
 function fillPick(){
-  $('pSite').replaceChildren(new Option('Choisir…',''),...sites.children.map((m,i)=>{ const n=info?.sites?.[m.userData.id]?.name; return new Option(m.userData.id+(n?' · '+n:''),i); }));
+  $('pSite').replaceChildren(new Option('Choose…',''),...sites.children.map((m,i)=>{ const n=info?.sites?.[m.userData.id]?.name; return new Option(m.userData.id+(n?' · '+n:''),i); }));
   $('pick').hidden=!sites.children.length;
 }
 function syncPick(){
   const i=sites.children.indexOf(selected), s=selected?.userData; $('pSite').value=i<0?'':i;
-  const groups=new Map(); (s?.cells||[]).forEach((c,k)=>{ const b=c.band||(c.f?c.f+' MHz':'Cellules'); if(!groups.has(b)){ const g=document.createElement('optgroup'); g.label=b; groups.set(b,g); } groups.get(b).append(new Option(`${c.name} · ${c.az}°`,k)); });
-  $('pCell').replaceChildren(new Option('Choisir…',''),...groups.values()); $('pCell').value=cell?s.cells.indexOf(cell):'';
+  const groups=new Map(); (s?.cells||[]).forEach((c,k)=>{ const b=c.band||(c.f?c.f+' MHz':'Cells'); if(!groups.has(b)){ const g=document.createElement('optgroup'); g.label=b; groups.set(b,g); } groups.get(b).append(new Option(`${c.name} · ${c.az}°`,k)); });
+  $('pCell').replaceChildren(new Option('Choose…',''),...groups.values()); $('pCell').value=cell?s.cells.indexOf(cell):'';
   $('pCell').disabled=!s; $('povGo').disabled=!cell; $('povGo').hidden=!!pov;
 }
 $('pSite').addEventListener('change',e=>{ if(e.target.value!=='') showSite(sites.children[+e.target.value]); else syncPick(); });
@@ -443,8 +442,8 @@ function pointFromCell(p){
   if(!cell||!$('pD')) return; const s=selected.userData, dx=p.x-s.x, dz=p.z-s.z, d=Math.hypot(dx,dz);
   const da=wrap(Math.atan2(dx,-dz)/D2R-cell.az), dep=Math.atan2(s.ground+ +s.h-p.y-1.5,d)/D2R-(cell.mt+cell.et);
   $('pD').textContent=d<1000?d.toFixed(0)+' m':(d/1000).toFixed(2)+' km';
-  $('pA').textContent=(da>0?'+':'')+da.toFixed(0)+'°'+(Math.abs(da)<=32.5?' (dans le lobe)':'');
-  $('pV').textContent=Math.abs(dep).toFixed(1)+'° '+(dep>0?'dessous':'dessus');
+  $('pA').textContent=(da>0?'+':'')+da.toFixed(0)+'°'+(Math.abs(da)<=32.5?' (in the lobe)':'');
+  $('pV').textContent=Math.abs(dep).toFixed(1)+'° '+(dep>0?'below':'above');
 }
 
 // ---------- camera at the antenna, along its azimuth and tilt
@@ -504,7 +503,7 @@ function frame(){
     const vis=show&&v3.z<1&&Math.abs(v3.x)<1.1&&Math.abs(v3.y)<1.1;
     el.style.display=vis?'block':'none'; if(vis){ el.style.left=((v3.x+1)/2*w)+'px'; el.style.top=((1-v3.y)/2*h)+'px'; el.classList.toggle('sel',m===selected);} }
 }
-start().then(()=>{ window.atlasReady=true; }).catch(err=>{ $('loadT').textContent='Erreur : '+err.message; console.error(err); });
+start().then(()=>{ window.atlasReady=true; }).catch(err=>{ $('loadT').textContent='Error: '+err.message; console.error(err); });
 frame();
 }
 </script>

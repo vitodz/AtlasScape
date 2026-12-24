@@ -59,8 +59,8 @@ To use your own sites and antenna files:
 python scripts/build_area.py areas/tlemcen.json --sites my_sites.csv --antennas my_antennas
 ```
 
-The result goes to a `_prive` folder that Git ignores. See the
-[guide in French](docs/nouvelle-zone.fr.md) for the CSV columns.
+The result goes to a `_private` folder that Git ignores. See the
+[area guide](docs/new-area.md) for the CSV columns.
 
 ## View the map in 3D
 
@@ -75,7 +75,7 @@ Open <http://localhost:8000>. The page loads three.js from a CDN, so the viewer 
 **In Unreal Engine 5.9:** open `Unreal/AtlasScape/AtlasScape.uproject`, let Unreal
 compile the modules, then press Play. Press **C** to change the coverage layer and
 **B** to show or hide buildings. The map shown at start is `PackDirectory` in
-`Config/DefaultGame.ini`. See the [guide in French](docs/unreal.fr.md).
+`Config/DefaultGame.ini`. See the [Unreal guide](docs/unreal.md).
 
 ## Known limits
 

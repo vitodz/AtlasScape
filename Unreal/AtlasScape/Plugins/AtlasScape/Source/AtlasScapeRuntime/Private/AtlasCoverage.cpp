@@ -21,9 +21,9 @@ const FAtlasCoverageEntry* FAtlasCoverageLayer::EntryFor(uint8 Code) const
 FString FAtlasCoverageLayer::Describe(uint8 Code) const
 {
 	const bool bDifference = Id == TEXT("difference");
-	if (bDifference) { return Code ? FString::Printf(TEXT("%+.1f %s"), Offset + Code * Scale, *Unit) : FString(TEXT("moins de 1 dB")); }
+	if (bDifference) { return Code ? FString::Printf(TEXT("%+.1f %s"), Offset + Code * Scale, *Unit) : FString(TEXT("less than 1 dB")); }
 	const FAtlasCoverageEntry* Entry = EntryFor(Code);
-	if (!Entry) { return TEXT("Pas de service"); }
+	if (!Entry) { return TEXT("No service"); }
 	return bSectors ? Entry->Label : FString::Printf(TEXT("%.1f %s"), Offset + Code * Scale, *Unit);
 }
 
@@ -138,7 +138,7 @@ FAtlasCoverageLayer FAtlasCoverage::Difference(const FAtlasCoverageLayer& Before
 {
 	FAtlasCoverageLayer D;
 	D.Id = TEXT("difference");
-	D.Label = FString::Printf(TEXT("Ecart %s (apres - avant)"), After.Id == TEXT("sinr") ? TEXT("SINR") : TEXT("RSRP"));
+	D.Label = FString::Printf(TEXT("Difference %s (after - before)"), After.Id == TEXT("sinr") ? TEXT("SINR") : TEXT("RSRP"));
 	D.Unit = TEXT("dB");
 	D.Offset = -64.0;
 	D.Scale = 0.5;

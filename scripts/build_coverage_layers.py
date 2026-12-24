@@ -29,7 +29,7 @@ RSRP = [(-75, (0, 97, 0), ">= -75 dBm"), (-85, (0, 170, 0), "-85 .. -75 dBm"),
 SINR = [(20, (0, 97, 0), ">= 20 dB"), (13, (0, 170, 0), "13 .. 20 dB"), (5, (170, 220, 0), "5 .. 13 dB"),
         (0, (255, 200, 0), "0 .. 5 dB"), (-3, (255, 110, 0), "-3 .. 0 dB"), (None, (220, 0, 0), "< -3 dB")]
 # id, label, unit, offset, scale, legend
-VALUE_LAYERS = [("rsrp", "Niveau RSRP", "dBm", -150.5, 0.5, RSRP), ("sinr", "Rapport SINR", "dB", -30.25, 0.25, SINR)]
+VALUE_LAYERS = [("rsrp", "RSRP level", "dBm", -150.5, 0.5, RSRP), ("sinr", "SINR ratio", "dB", -30.25, 0.25, SINR)]
 
 
 def read_bil(path):
@@ -121,7 +121,7 @@ def main():
     if len(names) > 255:
         raise SystemExit("best_server: more than 255 sectors does not fit in an 8-bit layer.")
     add("best_server", np.where(servers >= 0, servers + 1, 0).astype(np.uint8), g, {
-        "label": "Meilleur serveur",
+        "label": "Best server",
         "sectors": [{"name": n, "color": server_color(i)} for i, n in enumerate(names)]})
 
     with open(os.path.join(out, "coverage.json"), "w", encoding="utf-8", newline="\n") as f:
