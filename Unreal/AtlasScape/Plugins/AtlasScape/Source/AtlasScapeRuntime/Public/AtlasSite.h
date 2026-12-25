@@ -78,6 +78,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void ScaleForCamera(const FVector& Camera);
 	// Size of the drawing seen from a camera position.
 	float ScaleFrom(const FVector& Camera) const;
+	// A line of sight starts at this site: its mast is shown at its real size.
+	bool bRealSize = false;
 	UFUNCTION(BlueprintPure, Category = "AtlasScape") float GetDrawScale() const { return DrawScale > 0.f ? DrawScale : VisualScale; }
 
 	// Hook for Blueprint children (e.g. to add labels or custom meshes).
@@ -90,6 +92,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Parts;
 	TArray<int32> PartSectors;   // sector of each part, INDEX_NONE for the mast
 	int32 PanelOf(int32 Index) const;   // sector whose panel is drawn for this cell
+	float Enlarge = 1.f;   // goes smoothly to 0 at the real size
 	float DrawScale = 0.f;              // 0 = VisualScale
 	bool bIsSelected = false;
 	int32 SelectedSector = INDEX_NONE;

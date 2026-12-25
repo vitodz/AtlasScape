@@ -60,6 +60,8 @@ public:
 	void SetMesh(const FAtlasMeshData& Data, UMaterialInterface* Material, const FLinearColor& Color, bool bCollision);
 	// Parses buildings/<tile>.json (fields + rows).
 	void SetIndex(const FString& Json);
+	// Gives the triangles of the tile (world space) if its box touches this one.
+	void ForTrianglesIn(const FBox& World, TFunctionRef<void(const FVector&, const FVector&, const FVector&)> Use) const;
 
 private:
 	UPROPERTY(VisibleAnywhere, Category = "AtlasScape") TObjectPtr<UProceduralMeshComponent> Mesh;
@@ -69,5 +71,6 @@ private:
 	TArray<FVector> Positions;   // actor space, kept to rebuild highlights and bounds
 	TArray<int32> Indices;
 	TArray<FVector> Normals;
+	FBox LocalBounds = FBox(ForceInit);
 	void ComputeBounds();
 };

@@ -1,6 +1,8 @@
 // AtlasScape - tile pack loader
 #include "AtlasTilePack.h"
 
+#include "AtlasLos.h"
+
 #include "AtlasDrive.h"
 #include "AtlasGeo.h"
 #include "AtlasGlb.h"
@@ -1783,6 +1785,23 @@ bool AAtlasTilePack::GroundAltitudeAt(const FVector& World, double& AltitudeM) c
 	double E, N;
 	WorldToLocalM(World, E, N);
 	return HeightAtLocal(E, N, AltitudeM);
+}
+
+FAtlasLosResult AAtlasTilePack::LineOfSight(const FVector& Antenna, const FVector& Place, float FreqMHz) const
+{
+	const FVector Base = GetActorLocation();
+	auto Local = [&Base](const FVector& W) { return FVector((W.X - Base.X) / 100.0, -(W.Y - Base.Y) / 100.0, (W.Z - Base.Z) / 100.0); };
+	FAtlasLosPath Path(Local(Antenna), Local(Place), FreqMHz);
+	Path.AddGround([this](double E, double N, double& Alt) { return MeshHeightAtLocal(E, N, Alt); });
+	FBox Line(ForceInit);
+	Line += Antenna;
+	Line += Place;
+	Line = Line.ExpandBy(FVector(0, 0, 1.0e7));
+	for (const AAtlasBuildingTile* Tile : BuildingTiles)
+	{
+		if (IsValid(Tile)) { Tile->ForTrianglesIn(Line, [&Path, &Local](const FVector& A, const FVector& B, const FVector& C) { Path.AddTriangle(Local(A), Local(B), Local(C)); }); }
+	}
+	return Path.Result();
 }
 
 int32 AAtlasTilePack::ClutterAt(const FVector& World) const

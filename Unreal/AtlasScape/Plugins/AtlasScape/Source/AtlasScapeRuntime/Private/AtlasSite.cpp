@@ -92,13 +92,17 @@ FVector AAtlasSite::GetCellEye(int32 Index) const
 
 float AAtlasSite::ScaleFrom(const FVector& Camera) const
 {
+	if (bRealSize) { return 1.f; }
 	return FMath::Clamp(static_cast<float>(FVector::Dist(Camera, GetAntennaWorld()) / 20000.0), 1.f, FMath::Max(VisualScale, 1.f));
 }
 
 void AAtlasSite::ScaleForCamera(const FVector& Camera)
 {
 	const float Largest = FMath::Max(VisualScale, 1.f);
-	const float Wanted = ScaleFrom(Camera);
+	const float End = bRealSize ? 0.f : 1.f;
+	Enlarge = FMath::Abs(End - Enlarge) < 0.01f ? End : FMath::Lerp(Enlarge, End, 0.15f);
+	const float Big = FMath::Clamp(static_cast<float>(FVector::Dist(Camera, GetAntennaWorld()) / 20000.0), 1.f, Largest);
+	const float Wanted = 1.f + (Big - 1.f) * Enlarge;
 	const float Now = GetDrawScale();
 	const bool bLimit = Wanted == 1.f || Wanted == Largest;
 	if (Now == Wanted || (!bLimit && FMath::Abs(Wanted - Now) < 0.005f * Now)) { return; }

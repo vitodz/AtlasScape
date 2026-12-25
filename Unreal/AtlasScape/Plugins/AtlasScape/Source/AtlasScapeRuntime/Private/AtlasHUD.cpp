@@ -440,6 +440,51 @@ void AAtlasHUD::DrawDrivePanel(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 	DrawButton(Cx, Y, TEXT("New route"), false, [WeakD]() { if (WeakD.IsValid()) { WeakD->ClearRoute(); } });
 }
 
+static FLinearColor LosColor(EAtlasLos State)
+{
+	return State == EAtlasLos::Clear ? FLinearColor(0.006f, 0.48f, 0.1f) : State == EAtlasLos::Partial ? FLinearColor(1.f, 0.29f, 0.008f) : FLinearColor(0.77f, 0.014f, 0.042f);
+}
+
+// Line between the antenna and the clicked place: green clear, orange partly blocked, red blocked.
+void AAtlasHUD::DrawLos(AAtlasPlayerController& PC)
+{
+	const AAtlasMapPawn* Pawn = Cast<AAtlasMapPawn>(PC.GetPawn());
+	if (PC.Los.State == EAtlasLos::None || !Pawn) { return; }
+	FVector A = PC.LosFrom, B = PC.LosTo;
+	if (PC.IsAntennaView()) { A.Z -= 150.0; }   // seen from the antenna itself the line would be a dot
+	const FVector Start = A;
+	// Only the part in front of the camera can be drawn.
+	const FVector Eye = Pawn->GetActorLocation(), Look = Pawn->GetActorRotation().Vector();
+	const double Da = (A - Eye) | Look, Db = (B - Eye) | Look, Near = 20.0;
+	if (Da < Near && Db < Near) { return; }
+	if (Da < Near) { A = FMath::Lerp(A, B, (Near - Da) / (Db - Da)); }
+	else if (Db < Near) { B = FMath::Lerp(B, A, (Near - Db) / (Da - Db)); }
+	FVector2D P, Q;
+	if (!PC.ProjectWorldLocationToScreen(A, P) || !PC.ProjectWorldLocationToScreen(B, Q)) { return; }
+	// Kept close to the screen: very long lines are drawn badly.
+	FVector2D Way = Q - P;
+	double T0 = 0, T1 = 1;
+	const double Lo = -50.0, Size[2] = {Canvas->ClipX + 50.0, Canvas->ClipY + 50.0};
+	for (int32 i = 0; i < 2; ++i)
+	{
+		if (FMath::Abs(Way[i]) < 1e-6) { if (P[i] < Lo || P[i] > Size[i]) { return; } continue; }
+		const double U = (Lo - P[i]) / Way[i], V = (Size[i] - P[i]) / Way[i];
+		T0 = FMath::Max(T0, FMath::Min(U, V));
+		T1 = FMath::Min(T1, FMath::Max(U, V));
+	}
+	if (T0 >= T1) { return; }
+	const FVector2D S = P + Way * T0, E = P + Way * T1;
+	DrawLine(S.X, S.Y, E.X, E.Y, FLinearColor::White, 8.f);
+	DrawLine(S.X, S.Y, E.X, E.Y, LosColor(PC.Los.State), 5.f);
+	FVector2D M;
+	const FVector Obstacle = FMath::Lerp(Start, PC.LosTo, PC.Los.DistanceM / FMath::Max(PC.Los.LengthM, 1.0));
+	if (PC.Los.State != EAtlasLos::Clear && ((Obstacle - Eye) | Look) > Near && PC.ProjectWorldLocationToScreen(Obstacle, M))
+	{
+		DrawRect(FLinearColor::White, M.X - 7, M.Y - 7, 14, 14);
+		DrawRect(FLinearColor(0.005f, 0.015f, 0.04f, 1.f), M.X - 5, M.Y - 5, 10, 10);
+	}
+}
+
 // Levels of the selected cell at the point clicked.
 void AAtlasHUD::DrawPoint(AAtlasPlayerController& PC)
 {
@@ -479,6 +524,7 @@ void AAtlasHUD::DrawPoint(AAtlasPlayerController& PC)
 		if (PC.bPointBefore) { Lines.Add(FString::Printf(TEXT("Map before %.1f -> after %.1f dBm"), PC.PointBeforeDbm, PC.PointBestDbm)); }
 		Lines.Add(FString::Printf(TEXT("SINR %.1f dB"), PC.PointSinrDb));
 	}
+	if (PC.Los.State != EAtlasLos::None) { Lines.Add(PC.DescribeLos()); }
 	if (S)
 	{
 		const FVector D = PC.PointWorld - PC.SelectedSite->GetAntennaWorld();
@@ -797,7 +843,7 @@ void AAtlasHUD::DrawHUD()
 	// Site labels
 	const bool bAntenna = PC && PC->IsAntennaView();
 	if (PC && Pack && !bAntenna) { DrawBeam(*PC, *Pack); }
-	if (PC) { DrawDriveMarks(*PC); }
+	if (PC) { DrawDriveMarks(*PC); DrawLos(*PC); }
 	if (bShowSiteLabels && PC && Pack)
 	{
 		UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
@@ -805,10 +851,15 @@ void AAtlasHUD::DrawHUD()
 		{
 			if (bAntenna && PC->SelectedSite == S) { continue; }
 			FVector2D Screen;
-			const FVector Top3 = S->GetActorLocation() + FVector(0, 0, (S->MastHeightM * 100.f + 130.f) * S->GetDrawScale());
+			FVector Top3 = S->GetActorLocation() + FVector(0, 0, (S->MastHeightM * 100.f + 130.f) * S->GetDrawScale());
+			// Under the mast when the line of sight goes up the screen, so that the name does not hide it.
+			FVector2D Place;
+			const bool bUnder = S->bRealSize && PC->ProjectWorldLocationToScreen(PC->LosTo, Place) && PC->ProjectWorldLocationToScreen(Top3, Screen) && Place.Y < Screen.Y;
+			if (bUnder) { Top3 = S->GetActorLocation(); }
 			if (!PC->ProjectWorldLocationToScreen(Top3, Screen)) { continue; }
 			float W = 0, H = 0;
 			GetTextSize(S->SiteId, W, H, Font, TextScale);
+			if (bUnder) { Screen.Y += H + 18; }
 			const bool bSel = PC->SelectedSite == S;
 			DrawRect(bSel ? Accent : Dark, Screen.X - W / 2 - 5, Screen.Y - H - 8, W + 10, H + 4);
 			DrawText(S->SiteId, FLinearColor::White, Screen.X - W / 2, Screen.Y - H - 6, Font, TextScale);

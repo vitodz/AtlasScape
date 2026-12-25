@@ -6,6 +6,7 @@
 
 #include "atlasscape/coverage.h"
 #include "atlasscape/drive.h"
+#include "atlasscape/los.h"
 #include "atlasscape/image.h"
 
 using namespace atlasscape;
@@ -429,6 +430,66 @@ static void testDrive() {
     CHECK(d.samples[10].tunnel && d.reselections.empty() && !d.anyService && d.noServiceShare == 0);
 }
 
+static void testLos() {
+    const auto flat = [](double, double, double& z) { z = 100; return true; };
+    // A box of the given height (m) between two distances along the x axis.
+    const auto box = [](LosPath& path, double x0, double x1, double y0, double y1, double top) {
+        const Point3 v[8] = {{x0, y0, 100}, {x1, y0, 100}, {x1, y1, 100}, {x0, y1, 100},
+                             {x0, y0, top}, {x1, y0, top}, {x1, y1, top}, {x0, y1, top}};
+        const int f[10][3] = {{4, 5, 6}, {4, 6, 7}, {0, 1, 5}, {0, 5, 4}, {1, 2, 6}, {1, 6, 5}, {2, 3, 7}, {2, 7, 6}, {3, 0, 4}, {3, 4, 7}};
+        for (const auto& t : f) path.addTriangle(v[t[0]], v[t[1]], v[t[2]]);
+    };
+    const Point3 antenna{0, 0, 130}, place{1000, 0, 101.5};
+    // Flat ground.
+    LosPath open(antenna, place, 1800);
+    open.addGround(flat);
+    CHECK(open.result().state == LosState::Clear && open.result().fresnel > 0.6);
+    // The line is 115.75 m high half way: 14 m less the Earth bulge (0.0147 m) and a Fresnel radius of 6.45 m.
+    LosPath low(antenna, place, 1800);
+    low.addGround(flat);
+    box(low, 490, 510, -10, 10, 109);
+    CHECK(low.result().state == LosState::Clear);
+    LosPath close(antenna, place, 1800);
+    close.addGround(flat);
+    box(close, 490, 510, -10, 10, 114);
+    LosResult r = close.result();
+    CHECK(r.state == LosState::Partial && r.building);
+    CHECK_NEAR(r.distanceM, 510, 1e-6);
+    CHECK_NEAR(r.overM, 114 - (130 - 28.5 * 0.51) + 510.0 * 490.0 / (2 * 6371000.0 * 4 / 3), 1e-6);
+    CHECK_NEAR(r.fresnel, -r.overM / std::sqrt(299.792458 / 1800 * 510 * 490 / 1000), 1e-6);
+    // Taller: cut. A low frequency needs more room than a high one.
+    LosPath tall(antenna, place, 1800);
+    tall.addGround(flat);
+    box(tall, 490, 510, -10, 10, 120);
+    r = tall.result();
+    CHECK(r.state == LosState::Blocked && r.building && r.overM > 4 && r.overM < 5);
+    for (const double f : {800.0, 3500.0}) {
+        LosPath p(antenna, place, f);
+        box(p, 490, 510, -10, 10, 112);
+        CHECK((p.result().state == LosState::Partial) == (f < 1000));
+    }
+    // Beside the line, behind the place, or under the mast: no effect.
+    LosPath beside(antenna, place, 1800);
+    box(beside, 490, 510, 5, 25, 150);
+    box(beside, 1005, 1030, -10, 10, 150);
+    box(beside, -10, 10, -10, 10, 150);
+    CHECK(beside.result().state == LosState::Clear && !beside.result().found);
+    // A hill.
+    LosPath hill(antenna, place, 1800);
+    hill.addGround([](double x, double, double& z) { z = 100 + 40 * std::exp(-std::pow((x - 300) / 60, 2)); return true; });
+    r = hill.result();
+    CHECK(r.state == LosState::Blocked && !r.building);
+    CHECK_NEAR(r.distanceM, 302, 6);
+    // Same place seen from the other side of a diagonal line, and a place under the mast.
+    LosPath diagonal({700, 700, 130}, {0, 0, 101.5}, 1800);
+    box(diagonal, 340, 360, 340, 360, 140);
+    CHECK(diagonal.result().state == LosState::Blocked);
+    LosPath under(antenna, {0.2, 0, 101.5}, 1800);
+    under.addGround(flat);
+    box(under, -5, 5, -5, 5, 150);
+    CHECK(under.result().state == LosState::Clear);
+}
+
 int main() {
     testUtm();
     testPropagation();
@@ -436,6 +497,7 @@ int main() {
     testRasterIo();
     testCoverage();
     testDrive();
+    testLos();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

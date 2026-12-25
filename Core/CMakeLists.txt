@@ -16,6 +16,7 @@ add_library(atlasscape_core STATIC
   src/propagation.cpp
   src/coverage.cpp
   src/drive.cpp
+  src/los.cpp
   src/image.cpp
 )
 target_include_directories(atlasscape_core PUBLIC include)

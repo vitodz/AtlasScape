@@ -22,6 +22,7 @@ void AAtlasBuildingTile::SetMesh(const FAtlasMeshData& Data, UMaterialInterface*
 	Positions = Data.Positions;
 	Indices = Data.Indices;
 	Normals = Data.Normals;
+	LocalBounds = FBox(Positions);
 	BaseMaterial = Material;
 	if (bCollision)
 	{
@@ -89,6 +90,19 @@ void AAtlasBuildingTile::SetIndex(const FString& Json)
 	}
 	BuildingCount = Buildings.Num();
 	ComputeBounds();
+}
+
+void AAtlasBuildingTile::ForTrianglesIn(const FBox& World, TFunctionRef<void(const FVector&, const FVector&, const FVector&)> Use) const
+{
+	const FTransform Xf = GetActorTransform();
+	if (!LocalBounds.IsValid || !LocalBounds.TransformBy(Xf).Intersect(World)) { return; }
+	TArray<FVector> Points;
+	Points.Reserve(Positions.Num());
+	for (const FVector& P : Positions) { Points.Add(Xf.TransformPosition(P)); }
+	for (int32 k = 0; k + 2 < Indices.Num(); k += 3)
+	{
+		if (Points.IsValidIndex(Indices[k]) && Points.IsValidIndex(Indices[k + 1]) && Points.IsValidIndex(Indices[k + 2])) { Use(Points[Indices[k]], Points[Indices[k + 1]], Points[Indices[k + 2]]); }
+	}
 }
 
 void AAtlasBuildingTile::ComputeBounds()

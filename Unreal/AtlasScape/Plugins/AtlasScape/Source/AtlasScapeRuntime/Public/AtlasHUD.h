@@ -55,5 +55,6 @@ private:
 	void DrawDriveMarks(class AAtlasPlayerController& PC);   // on the map, under the panels
 	void DrawDrivePanel(class AAtlasPlayerController& PC, class AAtlasTilePack& Pack);
 	void DrawBeam(class AAtlasPlayerController& PC, class AAtlasTilePack& Pack);
+	void DrawLos(AAtlasPlayerController& PC);
 	void DrawPanel(float X, float Y, const TArray<FString>& Lines, const FLinearColor& Background);
 };

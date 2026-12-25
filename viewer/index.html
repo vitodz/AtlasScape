@@ -74,6 +74,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sky);outline-of
 #pt{pointer-events:none;font-size:13px;max-width:250px;padding:8px 10px;z-index:3}
 #pt b{font-size:15px}
 #pt p{margin:0}
+#pt .los::before{content:'';display:inline-block;width:18px;height:5px;border-radius:3px;margin-right:6px;vertical-align:3px;background:currentColor}
+#pt b.los{font-size:13px}
+#pt .clear{color:light-dark(#0a7d3c,#3ddc84)}#pt .partial{color:light-dark(#b35c00,#ffa53d)}#pt .blocked{color:light-dark(#c2142d,#ff7285)}
 #pt .ho{color:light-dark(#b0006f,#ff7cc8);font-size:13px}
 #info .nb{width:auto;min-height:32px;margin:0;padding:0;background:none;color:inherit;text-decoration:underline;font-size:13px;text-align:left}
 #dot{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border:3px solid var(--acc);background:#fff;border-radius:50%;z-index:2;pointer-events:none}
@@ -109,6 +112,7 @@ body.pov #hud,body.pov #layers,body.pov #info,body.pov .lbl:not(.srv){display:no
 #bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:8px}
 #bar i{display:block;height:100%;width:0;background:var(--acc)}
 .lbl{position:absolute;z-index:1;transform:translate(-50%,-130%);background:#10223a;color:#fff;font:600 12px Inter,sans-serif;padding:4px 8px;border:0;border-radius:4px;white-space:nowrap;cursor:pointer;width:auto;min-height:0;margin:0}
+.lbl.under{transform:translate(-50%,12px)}
 .lbl.sel{background:var(--acc)}
 select{font:inherit;width:100%;min-height:36px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 8px}
 select:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
@@ -181,7 +185,7 @@ body.lay #hud,body.lay #info,body.sel #hud,body.lay #drive{display:none!importan
   <input type="range" id="scale" min="1" max="20" value="6">
   <p class="note" id="siteN"></p>
   <button id="home">Overview</button>
-  <p class="note" id="help">Drag: move · Right drag: rotate · Wheel: zoom · Click a site or an antenna: select · Mouse over the map: the site that covers the place · Click: keep it, its site shines, and with a cell selected read the predicted RSRP · Click an empty place: the light stops</p>
+  <p class="note" id="help">Right drag: look around · Any mouse button held + W A S D: fly, Q E: down, up · Left drag: move and turn · Middle drag: pan · Wheel: forward, back · Right button + wheel: speed ×<span id="navS">1.0</span> · Alt + left drag: orbit · F: focus · Arrows: fly · Click a site or an antenna: select · Mouse over the map: the site that covers the place · Click: keep it, its site shines, and with a cell selected read the predicted RSRP · Click an empty place: the light stops</p>
   <p class="note" id="attr2"></p>
 </section>
 <section id="hud" class="card" aria-live="polite">
@@ -224,6 +228,9 @@ body.lay #hud,body.lay #info,body.sel #hud,body.lay #drive{display:none!importan
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MapControls} from 'three/addons/controls/MapControls.js';
+import {Line2} from 'three/addons/lines/Line2.js';
+import {LineGeometry} from 'three/addons/lines/LineGeometry.js';
+import {LineMaterial} from 'three/addons/lines/LineMaterial.js';
 {
 const $ = id => document.getElementById(id);
 
@@ -252,7 +259,8 @@ scene.fog=new THREE.Fog(0xcfe6f5,9000,22000);
 scene.add(new THREE.HemisphereLight(0xffffff,0x8a8f99,2.4));
 const sun=new THREE.DirectionalLight(0xffffff,1.6);sun.position.set(-1,2.2,1.2);scene.add(sun);
 const cam=new THREE.PerspectiveCamera(45,view.clientWidth/view.clientHeight,2,60000);
-const ctl=new MapControls(cam,renderer.domElement);
+const ctl=new MapControls(cam,renderer.domElement);   // fingers only; the mouse and the keys are in 'mouse and keyboard'
+ctl.enabled=false;
 ctl.maxPolarAngle=Math.PI*0.47;ctl.minDistance=40;ctl.maxDistance=20000;ctl.enableDamping=true;ctl.screenSpacePanning=false;
 addEventListener('resize',()=>{cam.aspect=view.clientWidth/view.clientHeight;cam.updateProjectionMatrix();if(geo)reach();renderer.setSize(view.clientWidth,view.clientHeight);});
 
@@ -542,9 +550,9 @@ async function start(){
 }
 
 function applyScale(){ const k=+$('scale').value; $('scaleV').textContent='×'+k; scaleMasts(); }
-function scaleMasts(){ // drawn large from afar, real size within 200 m; the mast the camera is in is hidden
-  const k=+$('scale').value; for(const m of sites.children){ const d=cam.position.distanceTo(m.userData.ant);
-    m.scale.setScalar(1+(k-1)*THREE.MathUtils.smoothstep(d,200,600)); m.visible=d>12; }
+function scaleMasts(){ // drawn large from afar, real size within 200 m or at the end of a line of sight; the mast the camera is in is hidden
+  const k=+$('scale').value; for(const m of sites.children){ const d=cam.position.distanceTo(m.userData.ant), u=m.userData;
+    u.big=THREE.MathUtils.lerp(u.big??1,losSite===m?0:1,.15); m.scale.setScalar(1+(k-1)*u.big*THREE.MathUtils.smoothstep(d,200,600)); m.visible=d>12; }
 }
 function reach(){ // how far the camera may go: more on large maps, and on narrow screens to show the same width
   const span=Math.max(...geo.tiles.map(t=>t.min_e+t.size_m))-Math.min(...geo.tiles.map(t=>t.min_e)), k=Math.max(1,span/10000), far=k*(cam.aspect<1?1.7:1);
@@ -553,7 +561,7 @@ function reach(){ // how far the camera may go: more on large maps, and on narro
 function home(now){
   const k=reach();   // large maps: step back in proportion to their size
   const p=new THREE.Vector3(-3200*k,geo.origin_wgs84.alt_m+4200*k,5200*k), t=new THREE.Vector3(0,geo.origin_wgs84.alt_m,-600);
-  if(now){ fly=null; cam.position.copy(p); ctl.target.copy(t); ctl.update(); } else flyTo(p,t); }
+  if(now){ fly=null; cam.position.copy(p); ctl.target.copy(t); free=false; ctl.update(); } else flyTo(p,t); }
 
 // ---------- HUD under the mouse
 const ray=new THREE.Raycaster(), ndc=new THREE.Vector2(); let pending=null;
@@ -675,7 +683,7 @@ const calm=matchMedia('(prefers-reduced-motion: reduce)');
 const heading=(x,z)=>Math.atan2(x,-z)/D2R;
 const aim=(az,t)=>new THREE.Vector3(Math.sin(az*D2R)*Math.cos(t*D2R),-Math.sin(t*D2R),-Math.cos(az*D2R)*Math.cos(t*D2R));
 function startFly(end,over){
-  hoverOff();
+  hoverOff(); free=false; nav.vel.set(0,0,0);
   const v=cam.getWorldDirection(new THREE.Vector3()), p0=cam.position.clone(), dist=p0.distanceTo(end.p);
   let high=0;   // highest ground on the way
   if(dist>50) for(let i=0;i<=12;i++) high=Math.max(high,groundAt(p0.x+(end.p.x-p0.x)*i/12,p0.z+(end.p.z-p0.z)*i/12)??0);
@@ -712,12 +720,100 @@ function stepFly(){
   cam.updateProjectionMatrix(); cam.lookAt(aim(az,tilt).add(cam.position)); cam.updateMatrixWorld();
   if(f.k===1){ fly=null; if(f.t) ctl.target.copy(f.t); }
 }
-function stopFly(){ // the user takes over: go on from the current view
-  if(!fly||pov) return; fly=null; cam.fov=45; cam.updateProjectionMatrix();
-  down.set(cam.position,cam.getWorldDirection(new THREE.Vector3()));
-  const hit=down.intersectObject(terrain,true)[0]; ctl.target.copy(cam.position).addScaledVector(down.ray.direction,hit?hit.distance:1500);
+function lookPoint(){ // what is at the centre of the picture, or a point 1.5 km ahead
+  cam.updateMatrixWorld(); down.set(cam.position,cam.getWorldDirection(new THREE.Vector3()));
+  const hit=down.intersectObject(terrain,true)[0]; return cam.position.clone().addScaledVector(down.ray.direction,hit?hit.distance:1500);
 }
-for(const n of ['pointerdown','wheel']) renderer.domElement.addEventListener(n,stopFly,{capture:true,passive:true});
+function stopFly(){ // the user takes over: go on from the current view
+  if(!fly||pov) return; fly=null; cam.fov=45; cam.updateProjectionMatrix(); ctl.target.copy(lookPoint());
+}
+
+// ---------- mouse and keyboard: same gestures, directions and sensitivity as a perspective view of the Unreal editor
+let free=false;   // the user holds the camera; otherwise it frames ctl.target
+const nav={on:false,b:0,x:0,y:0,moved:0,orbit:false,speed:1,vel:new THREE.Vector3(),wanted:0,keys:new Set(),last:0}, TURN=.2;   // degrees per pixel
+const following=()=>drive.on&&drive.play&&$('dFollow').checked;
+const leaveCar=()=>{ if(drive.on) $('dFollow').checked=false; };
+const camHeight=()=>Math.max(20,Math.abs(cam.position.y-(meshHeight(cam.position.x,-cam.position.z)??0)));   // moves are faster from high up, finer near the streets
+const camSide=()=>new THREE.Vector3(1,0,0).applyQuaternion(cam.quaternion), camUp=()=>new THREE.Vector3(0,1,0).applyQuaternion(cam.quaternion), camAhead=()=>cam.getWorldDirection(new THREE.Vector3());
+function angles(){ const v=camAhead(); return [Math.hypot(v.x,v.z)<1e-4?heading(camUp().x,camUp().z):heading(v.x,v.z),-Math.asin(THREE.MathUtils.clamp(v.y,-1,1))/D2R]; }
+function setFree(){ if(free) return; stopFly(); free=true; }
+function moveCam(d){ // not below the ground, nor far outside the map
+  const p=cam.position, g=(p.add(d),meshHeight(p.x,-p.z)), far=ctl.maxDistance*1.5; if(g!==null) p.y=Math.max(p.y,g+2);
+  p.y=Math.min(p.y,far); const l=Math.hypot(p.x,p.z); if(l>far){ p.x*=far/l; p.z*=far/l; }
+  keepTarget();
+}
+function keepTarget(){ const d=THREE.MathUtils.clamp(cam.position.distanceTo(ctl.target),ctl.minDistance,ctl.maxDistance); ctl.target.copy(cam.position).addScaledVector(camAhead(),d); cam.updateMatrixWorld(); }
+function look(right,up){ // turns on the spot
+  const [az,t]=angles(), d=cam.position.distanceTo(ctl.target); cam.lookAt(aim(az+right,THREE.MathUtils.clamp(t-up,-89,89)).add(cam.position)); ctl.target.copy(cam.position).addScaledVector(camAhead(),d); cam.updateMatrixWorld(); }
+function orbit(right,up){ // turns around ctl.target
+  const [az,t]=angles(), d=cam.position.distanceTo(ctl.target); cam.position.copy(ctl.target).addScaledVector(aim(az+right,THREE.MathUtils.clamp(t-up,5,89)),-d);
+  const g=meshHeight(cam.position.x,-cam.position.z); if(g!==null) cam.position.y=Math.max(cam.position.y,g+2); cam.lookAt(ctl.target); cam.updateMatrixWorld(); }
+function closer(k){ const d=THREE.MathUtils.clamp(cam.position.distanceTo(ctl.target)*k,ctl.minDistance,ctl.maxDistance); cam.position.copy(ctl.target).addScaledVector(camAhead(),-d); cam.updateMatrixWorld(); }
+function turnPov(right,up){ pov.az+=right; pov.tilt=Math.max(-60,Math.min(85,pov.tilt-up)); }
+function navDrag(dx,dy,alt){ // pixels, dy up
+  const L=nav.b&1, R=nav.b&2, M=nav.b&4;
+  if(pov){ if(!fly) turnPov(dx*TURN/pov.zoom,dy*TURN/pov.zoom); return; }
+  if(alt){
+    if(!following()){ setFree(); if(!nav.orbit) ctl.target.copy(lookPoint()); }
+    nav.orbit=true;
+    if(M){ leaveCar(); setFree(); const k=cam.position.distanceTo(ctl.target)*.0012; moveCam(camSide().multiplyScalar(dx*k).add(new THREE.Vector3(0,dy*k,0))); }
+    else if(R) closer(Math.exp(-(dx+dy)*.005)); else orbit(dx*TURN,dy*TURN);
+    return;
+  }
+  leaveCar(); setFree(); const k=camHeight()*.002*nav.speed;
+  if(M) moveCam(camSide().multiplyScalar(dx*k).add(camUp().multiplyScalar(dy*k)));
+  else if(L&&R) moveCam(camSide().multiplyScalar(dx*k).add(new THREE.Vector3(0,dy*k,0)));
+  else if(L){ look(dx*TURN,0); moveCam(aim(angles()[0],0).multiplyScalar(dy*k)); }
+  else look(dx*TURN,dy*TURN);
+}
+const byTouch=e=>e.pointerType==='touch', glass=renderer.domElement;
+glass.addEventListener('pointerdown',e=>{
+  stopFly(); ctl.enabled=byTouch(e)&&!pov;
+  if(byTouch(e)){ if(free&&!pov){ free=false; ctl.target.copy(lookPoint()); } return; }
+  if(document.activeElement!==document.body) document.activeElement.blur();   // the arrows move the map again, not the last list used
+  Object.assign(nav,{on:true,b:e.buttons,x:e.clientX,y:e.clientY,moved:0,orbit:false}); glass.setPointerCapture(e.pointerId);
+},{capture:true});
+glass.addEventListener('pointermove',e=>{
+  if(byTouch(e)||!nav.on) return; const dx=e.clientX-nav.x, dy=nav.y-e.clientY; nav.x=e.clientX; nav.y=e.clientY; nav.b=e.buttons;
+  if(!nav.b){ nav.on=false; glass.style.cursor=''; return; }
+  nav.moved+=Math.hypot(dx,dy); if(nav.b!==1) nav.moved=99; if(nav.moved<=4||!dx&&!dy) return;
+  downAt=[-99,-99]; glass.style.cursor='move'; navDrag(dx,dy,e.altKey);   // no click at the end of a drag
+});
+for(const n of ['pointerup','pointercancel']) glass.addEventListener(n,e=>{ if(!byTouch(e)){ nav.on=false; nav.b=0; glass.style.cursor=''; } });
+glass.addEventListener('mousedown',e=>{ if(e.button===1) e.preventDefault(); });   // no automatic scrolling
+glass.addEventListener('contextmenu',e=>e.preventDefault());
+glass.addEventListener('wheel',e=>{
+  e.preventDefault(); ctl.enabled=false; if(pov){ if(!fly) pov.zoom=Math.max(1,Math.min(8,pov.zoom*(e.deltaY<0?1.15:1/1.15))); return; }
+  // One notch of a wheel is about 100; a touchpad sends many small steps.
+  stopFly(); const d=-e.deltaY*(e.deltaMode===1?33:e.deltaMode===2?100:1)/100, n=THREE.MathUtils.clamp(d,-3,3); if(!n) return;
+  if(nav.b&2){ nav.speed=THREE.MathUtils.clamp(nav.speed*1.25**n,.1,10); showSpeed(e); }
+  else if(following()) closer(.85**n);
+  else{ setFree(); moveCam(camAhead().multiplyScalar(n*camHeight()*.2*nav.speed)); }
+},{passive:false});
+function showSpeed(e){ $('navS').textContent=nav.speed.toFixed(1); const w=$('who'); w.textContent='Speed ×'+nav.speed.toFixed(1); w.hidden=false; w.style.left=e.clientX+16+'px'; w.style.top=e.clientY+20+'px'; }
+const typing=e=>e.ctrlKey||e.metaKey||e.target.closest?.('input,select,textarea,a');
+const NAVKEYS=/^(Key[WASDQEZC]|Arrow(Up|Down|Left|Right)|Page(Up|Down))$/;
+addEventListener('keydown',e=>{
+  if(e.key==='Alt'&&nav.on) e.preventDefault();   // the menu of the browser stays closed
+  if(typing(e)||!geo) return;
+  if(e.code==='KeyF'&&!e.repeat&&!nav.on) return focusSelection();
+  if(!NAVKEYS.test(e.code)) return; nav.keys.add(e.code); if(!e.code.startsWith('Key')) e.preventDefault();
+});
+addEventListener('keyup',e=>{ nav.keys.delete(e.code); if(e.key==='Alt'&&nav.orbit) e.preventDefault(); });
+addEventListener('blur',()=>{ nav.keys.clear(); nav.on=false; nav.b=0; });
+function stepNav(){ // keys: W A S D Q E only while a button is held, arrows and Page Up / Down at any time
+  const now=performance.now(), dt=Math.min(.1,(now-nav.last)/1000); nav.last=now;
+  const K=(a,b)=>+(nav.b>0&&nav.keys.has('Key'+a)||nav.keys.has(b)), go=K('W','ArrowUp')-K('S','ArrowDown'), side=K('D','ArrowRight')-K('A','ArrowLeft'), rise=K('E','PageUp')-K('Q','PageDown');
+  if(pov){ if(!fly&&(go||side)) turnPov(side*25*dt/pov.zoom,go*15*dt/pov.zoom); return; }
+  const want=new THREE.Vector3(); if(go||side||rise){ leaveCar(); setFree(); want.copy(camAhead()).multiplyScalar(go).add(camSide().multiplyScalar(side)); want.y+=rise; want.clampLength(0,1).multiplyScalar(camHeight()*nav.speed); nav.wanted=want.length(); }
+  if(!free||fly) return;
+  nav.vel.lerp(want,1-Math.exp(-10*dt)); if(!want.lengthSq()&&nav.vel.length()<nav.wanted*.02) nav.vel.set(0,0,0); else if(nav.vel.lengthSq()) moveCam(nav.vel.clone().multiplyScalar(dt));
+  const open=nav.b?+nav.keys.has('KeyZ')-+nav.keys.has('KeyC'):0, f=open?THREE.MathUtils.clamp(cam.fov+open*40*dt,5,120):nav.b?cam.fov:cam.fov+(45-cam.fov)*(1-Math.exp(-12*dt));
+  if(Math.abs(f-cam.fov)>1e-3){ cam.fov=f; cam.updateProjectionMatrix(); }
+}
+function focusSelection(){ // the clicked place, the car or the selected site, seen from the same direction
+  const p=drive.on?drive.res&&car.position:point?.at||selected?.position; if(!p||pov||fly) return; const [az,t]=angles();
+  flyTo(aim(az,THREE.MathUtils.clamp(t,20,80)).multiplyScalar(drive.on?-420:-600).add(p),p.clone()); }
 
 // ---------- site and cell lists, always visible
 function fillPick(){
@@ -762,13 +858,13 @@ let pov=null;
 function povFov(){ // a little wider than the 65° beam, whatever the shape of the window
   return Math.min(80,2*Math.atan(Math.tan(40*D2R)*view.clientHeight/view.clientWidth)/D2R)/pov.zoom; }
 function enterPov(other){
-  if(!pov) pov={}; Object.assign(pov,{az:cell.az,tilt:cell.mt+cell.et,zoom:1}); ctl.enabled=false; fan.visible=false;
+  if(!pov) pov={}; Object.assign(pov,{az:cell.az,tilt:cell.mt+cell.et,zoom:1}); ctl.enabled=false; free=false; fan.visible=false;
   closeLayers(); document.body.classList.add('pov'); $('pov').hidden=false; syncPick(); showPoint();
   startFly({p:selected.userData.ant.clone(),az:pov.az,tilt:pov.tilt,fov:povFov()},other&&$('lyF').checked);
 }
 function exitPov(stay){ // stay: keep the point and let the caller move the camera
-  if(!pov) return; pov=null; ctl.enabled=true; if(stay!==true){ clearPoint(); behindCell(); }
-  fan.visible=!!cell; document.body.classList.remove('pov'); $('pov').hidden=true; syncPick();
+  if(!pov) return; pov=null; if(stay!==true){ clearPoint(); behindCell(); }
+  if(point) showPoint(); fan.visible=!!cell; document.body.classList.remove('pov'); $('pov').hidden=true; syncPick();
 }
 function placePov(){
   const s=selected.userData, w=view.clientWidth, h=view.clientHeight;
@@ -781,9 +877,9 @@ function placePov(){
   const front=!fly&&Math.abs(wrap(pov.az-cell.az))<55; L.display=front?'block':'none';
   if(front){ const X=v=>(v+1)/2*w, Y=v=>(1-v)/2*h; const x0=Math.max(2,X(P[0].x)), x1=Math.min(w-2,X(P[1].x)); L.left=x0+'px'; L.width=Math.max(0,x1-x0)+'px'; L.top=Y(P[2].y)+'px'; L.height=Math.max(0,Y(P[3].y)-Y(P[2].y))+'px'; }
 }
-// One finger or the mouse turns the view, two fingers zoom.
+// One finger turns the view, two fingers zoom.
 const held=new Map();
-renderer.domElement.addEventListener('pointerdown',e=>{ if(pov&&!fly) held.set(e.pointerId,[e.clientX,e.clientY]); });
+renderer.domElement.addEventListener('pointerdown',e=>{ if(pov&&!fly&&byTouch(e)) held.set(e.pointerId,[e.clientX,e.clientY]); });
 addEventListener('pointermove',e=>{ const a=held.get(e.pointerId); if(!pov||fly||!a) return; const b=[e.clientX,e.clientY];
   if(held.size===1){ const k=cam.fov/view.clientHeight; pov.az-=(b[0]-a[0])*k; pov.tilt=Math.max(-60,Math.min(85,pov.tilt-(b[1]-a[1])*k)); }
   else{ const o=[...held].find(([id])=>id!==e.pointerId)[1], gap=p=>Math.max(20,Math.hypot(p[0]-o[0],p[1]-o[1])); pov.zoom=Math.max(1,Math.min(8,pov.zoom*gap(b)/gap(a))); downAt=[-99,-99]; }
@@ -817,7 +913,7 @@ const shown=()=>point?.srv?point:over;   // a clicked place wins over the mouse
 // ---------- arrow at the edge of the screen, towards that site when it is out of view
 const cards=(q='header,.card,#povBar')=>[...document.querySelectorAll(q)].map(e=>e.getBoundingClientRect()).filter(r=>r.width&&r.height);
 const hits=(list,x,y,w,h)=>list.some(r=>x+w>r.left&&x-w<r.right&&y+h>r.top&&y-h<r.bottom);   // box of half size w, h
-const tops=(m,c)=>[0,m.userData.h*(1+(+$('scale').value-1)*THREE.MathUtils.smoothstep(c.position.distanceTo(m.userData.ant),200,600))].map(y=>new THREE.Vector3(m.position.x,m.position.y+y,m.position.z).project(c));
+const tops=(m,c)=>[0,m.userData.h*(1+(losSite===m?0:+$('scale').value-1)*THREE.MathUtils.smoothstep(c.position.distanceTo(m.userData.ant),200,600))].map(y=>new THREE.Vector3(m.position.x,m.position.y+y,m.position.z).project(c));
 function inView(m,c,list,margin){ // foot and top of the mast on the screen, not under a card
   const w=view.clientWidth, h=view.clientHeight;
   return tops(m,c).every(v=>{ const x=(v.x+1)/2*w, y=(1-v.y)/2*h; return v.z<1&&x>margin&&x<w-margin&&y>margin&&y<h-margin&&!hits(list,x,y,margin,margin); });
@@ -854,11 +950,54 @@ function showBoth(){
 }
 $('arrow').addEventListener('click',showBoth);
 
+// ---------- line of sight between the antenna and the clicked place (same calculation as Core/src/los.cpp)
+// The line is compared with the terrain, the 3D buildings and the curve of the Earth (4/3 radius).
+// Blocked: something cuts it. Partial: it passes, but less than 60 % of the first Fresnel zone is free.
+function lineOfSight(a,b,mhz){ // scene coordinates: x east, y up, z south
+  const dx=b.x-a.x, dz=b.z-a.z, D=Math.hypot(dx,dz), res={state:'clear',clear:Infinity,over:-Infinity,at:0,building:false,D}; if(D<1) return res;
+  const ux=dx/D, uz=dz/D, lambda=299.792458/mhz; let worst=null, cut=null;
+  const test=(t,y,building)=>{ const d2=D-t, over=y+t*d2/(2*4/3*6371000)-(a.y+(b.y-a.y)*t/D), free=-over/Math.sqrt(lambda*t*d2/D);
+    if(!worst||free<worst.free) worst={free,over,t,building}; if(over>0&&(!cut||over>cut.over)) cut={free,over,t,building}; };
+  for(let t=2;t<D-2;t+=5){ const g=meshHeight(a.x+ux*t,-(a.z+uz*t)); if(g!==null) test(t,g,false); }
+  // Buildings: where their triangles cross the vertical plane of the line. The first 15 m are left out: the mast may stand on a roof.
+  const from=15, to=D-.3, v=new THREE.Vector3(), box=new THREE.Box3(), line=new THREE.Box3().setFromPoints([a,b]); line.min.y=-1e5; line.max.y=1e5;
+  const edge=(t0,y0,t1,y1)=>{ if(t0>t1) [t0,y0,t1,y1]=[t1,y1,t0,y0]; if(t1<from||t0>to) return; const y=t=>t1-t0<1e-9?Math.max(y0,y1):y0+(y1-y0)*(t-t0)/(t1-t0);
+    const p=Math.max(t0,from), q=Math.min(t1,to), n=Math.max(1,Math.ceil((q-p)/5)); for(let i=0;i<=n;i++){ const t=p+(q-p)*i/n; test(t,y(t),true); } };
+  buildings.updateMatrixWorld(true);
+  buildings.traverse(o=>{ if(!o.isMesh) return; const g=o.geometry; if(!g.boundingBox) g.computeBoundingBox(); if(!box.copy(g.boundingBox).applyMatrix4(o.matrixWorld).intersectsBox(line)) return;
+    const pos=g.attributes.position, ix=g.index, n=pos.count, T=new Float64Array(n), S=new Float64Array(n), Y=new Float64Array(n);
+    for(let i=0;i<n;i++){ v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld); const x=v.x-a.x, z=v.z-a.z; T[i]=x*ux+z*uz; S[i]=x*uz-z*ux; Y[i]=v.y; }
+    const m=ix?ix.count:n, hit=[];
+    for(let k=0;k<m;k+=3){ const i=ix?[ix.getX(k),ix.getX(k+1),ix.getX(k+2)]:[k,k+1,k+2], up=i.map(j=>S[j]>=0); if(up[0]===up[1]&&up[1]===up[2]) continue; hit.length=0;
+      for(let e=0;e<3;e++){ const p=i[e], q=i[(e+1)%3]; if(up[e]===up[(e+1)%3]) continue; const f=S[p]/(S[p]-S[q]); hit.push(T[p]+(T[q]-T[p])*f,Y[p]+(Y[q]-Y[p])*f); }
+      edge(...hit); } });
+  const w=cut||worst; if(!w) return res;
+  return Object.assign(res,{state:cut?'blocked':w.free<.6?'partial':'clear',clear:w.free,over:w.over,at:w.t,building:w.building});
+}
+const LOS={clear:[0x12b85a,'Clear line of sight'],partial:[0xff9416,'Partly blocked'],blocked:[0xe3203a,'No line of sight']};
+const losLine=[[9,0xffffff,8],[5,0,9]].map(([linewidth,color,order])=>{ const l=new Line2(new LineGeometry(),new LineMaterial({color,linewidth,depthTest:false,transparent:true})); l.renderOrder=order; l.frustumCulled=false; l.visible=false; scene.add(l); return l; });
+const losMark=new THREE.Points(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute([0,0,0],3)),new THREE.PointsMaterial({color:0x10223a,size:11,sizeAttenuation:false,depthTest:false,transparent:true}));
+losMark.renderOrder=10; losMark.frustumCulled=false; losMark.visible=false; scene.add(losMark);
+let losSite=null;   // its mast is shown at its real size, so that the line starts at the antenna
+function losOff(){ losSite=null; for(const o of [...losLine,losMark]) o.visible=false; }
+function showLos(){ // from the selected cell, or from the cell that covers the place
+  losOff(); if(!point) return; const m=cell?selected:point.srv?.m, c=cell||point.srv?.c; point.los=null; if(!m) return;
+  const key=[m.userData.id,c?.f].join(), a=m.userData.ant, b=point.rx||point.at.clone().setY(point.at.y+1.5);
+  if(point.losKey!==key){ point.losKey=key; point.losRes=lineOfSight(a,b,+c?.f||1800); }
+  losSite=m; const q=point.los=point.losRes; losLine[1].material.color.set(LOS[q.state][0]);
+  const from=a.clone(); if(pov) from.y-=1.5;   // seen from the antenna itself the line would be a dot
+  for(const l of losLine){ l.geometry.dispose(); l.geometry=new LineGeometry().setPositions([from.x,from.y,from.z,b.x,b.y,b.z]); l.visible=true; }
+  if(q.state!=='clear'){ losMark.position.lerpVectors(from,b,q.at/q.D); losMark.visible=true; }
+}
+function losText(q){ const what=q.building?'a building':'the terrain', where=q.D-q.at<50?'just before this place':`${km(q.at)} from the antenna`;
+  const more=q.state==='blocked'?`: ${what} ${q.over.toFixed(q.over<10?1:0)} m above the line, ${where}`:q.state==='partial'?`: ${what} in the Fresnel zone, ${where}`:'';
+  return `<b class="los ${q.state}">${LOS[q.state][1]}</b>${more}`; }
+
 // ---------- click with a cell selected, in the antenna view or outside -> predicted level at that place
 let point=null, probeId=0;
 const glow=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({color:0xffb347,transparent:true,opacity:.75,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide}));
 glow.visible=false; glow.frustumCulled=false; scene.add(glow);
-function clearPoint(){ point=null; probeId++; hoverOff(); glow.visible=false; $('pt').hidden=$('dot').hidden=true; }
+function clearPoint(){ point=null; losOff(); probeId++; hoverOff(); glow.visible=false; $('pt').hidden=$('dot').hidden=true; }
 function shinePoint(){ // the site that covers the place shines; nothing there: the light goes out
   const s=point?.srv; if(!s) return shineOff();
   if(!(cell&&s.c===cell)) shineOn(s.m,null,s.m?null:s.name); else shineOn(s.m,cell);
@@ -867,7 +1006,10 @@ async function probe(e){
   const r=renderer.domElement.getBoundingClientRect(), id=(clearPoint(),probeId);
   ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1); ray.setFromCamera(ndc,cam);
   const hit=ray.intersectObjects(buildings.visible?[terrain,buildings]:[terrain],true)[0]; if(!hit) return shineOff();
-  point={at:hit.point.clone(),srv:serverAt(hit.point)}; shinePoint(); showPoint();
+  point={at:hit.point.clone(),srv:serverAt(hit.point)};
+  const n=hit.face.normal.clone().transformDirection(hit.object.matrixWorld), onWall=buildings.getObjectById(hit.object.id)&&Math.abs(n.y)<.7; if(n.dot(ray.ray.direction)>0) n.negate();
+  point.rx=onWall?hit.point.clone().addScaledVector(n.setY(0).normalize(),.5):hit.point.clone().setY(hit.point.y+1.5);   // in front of a wall, or 1.5 m above the ground or a roof
+  shinePoint(); showPoint();
   let o=hit.object; while(o&&!o.userData.index) o=o.parent; if(!o) return;
   // The index gives the first triangle and the number of triangles of each building.
   try{ o.userData.rows??=await (await fetch(assetUrl(o.userData.index))).json(); }catch(err){ return; }
@@ -884,15 +1026,15 @@ function nextCell(p,l,code){
   return (gap<cov.handover.margin_db?'<b class="ho">Handover zone</b><br>':'')+`Next cell: ${name}, ${gap<.13?'same level':gap.toFixed(1)+' dB lower'}`;
 }
 function showPoint(){
-  if(!point) return; const p=point.at, srv=point.srv;
+  if(!point) return; showLos(); const p=point.at, srv=point.srv, los=point.los;
   if(!cell){ // no cell selected: only who covers the place
-    const L=x=>`<p>${x}</p>`; $('pt').innerHTML=(srv?L(`<b>${swatch(srv)}${esc(srv.m?srv.m.userData.id:srv.name)}</b>`)+(srv.m?L(`covers this place with cell ${esc(srv.name)}`)+L('Site at '+km(away(srv.m,p))):L('covers this place')):L('<b>No service computed here</b>'))+(point.building?L(point.building):'')+L('<small>Select a cell to read the level</small>'); return; }
+    const L=x=>`<p>${x}</p>`; $('pt').innerHTML=(srv?L(`<b>${swatch(srv)}${esc(srv.m?srv.m.userData.id:srv.name)}</b>`)+(srv.m?L(`covers this place with cell ${esc(srv.name)}`)+L('Site at '+km(away(srv.m,p))):L('covers this place')):L('<b>No service computed here</b>'))+(los?L(losText(los)):'')+(point.building?L(point.building):'')+L('<small>Select a cell to read the level</small>'); return; }
   const s=selected.userData, at=id=>{ const l=cov?.layers.find(x=>x.id===id), c=l?codeAt(l,p.x,p.z):-1; return [l,c]; };
   const [rl,rc]=at('rsrp'), [ql,qc]=at('sinr'), [bl,bc]=at('best_server'), [hl,hc]=at('handover'), dx=p.x-s.x, dz=p.z-s.z, d=Math.hypot(dx,dz), da=wrap(heading(dx,dz)-cell.az);
   const line=x=>`<p>${x}</p>`, best=bc>0?bl.sectors[bc-1].name:null;
   $('pt').innerHTML=line(rc>0?`<b>Predicted RSRP ${covValue(rl,rc).toFixed(1)} dBm</b>`:`<b>${rc===0?'No service computed here':'Not computed here'}</b>`)+
     (best?line(best===cell.name?'This is the best cell here':`Covered by ${srv?swatch(srv):''}${esc(best)}`+(srv?.m?`, ${km(away(srv.m,p))} away`:'')):'')+(qc>0?line(`SINR ${covValue(ql,qc).toFixed(1)} dB`):'')+(hc>0?line(nextCell(p,hl,hc)):'')+
-    line(`Distance ${d.toFixed(0)} m · azimuth offset ${da>0?'+':''}${da.toFixed(0)}°`)+(point.building?line(point.building):'')+line('<small>Outdoors, 1.5 m above ground</small>');
+    (los?line(losText(los)):'')+line(`Distance ${d.toFixed(0)} m · azimuth offset ${da>0?'+':''}${da.toFixed(0)}°`)+(point.building?line(point.building):'')+line('<small>Outdoors, 1.5 m above ground</small>');
 }
 function placePoint(){
   const v=point&&!fly?point.at.clone().project(cam):null, on=!!v&&v.z<1&&Math.abs(v.x)<1&&Math.abs(v.y)<1;
@@ -908,7 +1050,6 @@ function placePoint(){
   b.style.left=left+'px'; b.style.top=top+'px';
 }
 addEventListener('keydown',e=>{ if(e.key!=='Escape') return; if(!$('tour').hidden) endTour(); else if(drive.on) driveClose(); else if(pov) exitPov(); else{ clearPoint(); shineOff(); } });
-renderer.domElement.addEventListener('wheel',e=>{ if(pov&&!fly) pov.zoom=Math.max(1,Math.min(8,pov.zoom*(e.deltaY<0?1.15:1/1.15))); },{passive:true});
 $('povAz').addEventListener('input',e=>{ pov.az=+e.target.value; });
 $('povTi').addEventListener('input',e=>{ pov.tilt=+e.target.value; });
 $('povC').addEventListener('click',()=>enterPov());
@@ -1116,8 +1257,8 @@ $('dPlay').addEventListener('click',()=>drivePlay(!drive.play));
 $('dFollow').addEventListener('change',e=>{ if(e.target.checked&&drive.play) driveNear(); });
 $('dCsv').addEventListener('click',()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([driveCsv()],{type:'text/csv'})); a.download='simulated_drive_test.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); });
 for(const n of ['pointerdown','pointermove']) $('dGraph').addEventListener(n,e=>{ if(!drive.res||!e.buttons) return; const b=$('dGraph').getBoundingClientRect(); drive.t=Math.min(1,Math.max(0,(e.clientX-b.left)/b.width))*drive.points[drive.points.length-1].t; drive.shown=-1; if(!drive.play) $('dPlay').textContent='Continue'; });
-// Moving the map by hand stops following the car.
-renderer.domElement.addEventListener('pointermove',e=>{ if(drive.play&&e.buttons===1&&Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>6) $('dFollow').checked=false; });
+// Moving the map with a finger stops following the car.
+renderer.domElement.addEventListener('pointermove',e=>{ if(byTouch(e)&&drive.play&&e.buttons===1&&Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>6) $('dFollow').checked=false; });
 
 // ---------- demo: a guided tour, only when the visitor asks for it
 // Each step puts the map in its own state, so Next, Back and Close work at any time.
@@ -1152,7 +1293,7 @@ function makeSteps(){
   const list=sites.children, a=list[0], c=a.userData.cells[0], far=m=>m.position.distanceTo(a.position);
   const b=list.filter(m=>far(m)>400).sort((p,q)=>far(p)-far(q))[0], has=id=>cov?.layers.some(l=>l.id===id);
   return [
-    {t:geo.name?`${geo.name} in 3D`:'The map in 3D',b:(cov?'Terrain, buildings and predicted radio coverage: green is strong, red is weak. ':'Terrain and buildings. ')+(touch?'One finger moves the map, two fingers zoom and rotate it.':'Drag to move, right drag to rotate, wheel to zoom.'),go(){ tourOut(); setLayer('rsrp'); }},
+    {t:geo.name?`${geo.name} in 3D`:'The map in 3D',b:(cov?'Terrain, buildings and predicted radio coverage: green is strong, red is weak. ':'Terrain and buildings. ')+(touch?'One finger moves the map, two fingers zoom and rotate it.':'Same controls as the Unreal editor: right drag to look around, hold it and press W A S D to fly, left drag to move and turn, wheel to go forward.'),go(){ tourOut(); setLayer('rsrp'); }},
     cov&&{t:'Coverage layers',b:'RSRP is the signal level, SINR its quality, and Best server shows which cell serves each place. Watch them change.',ring:'covBox',lay:true,
       async go(run){ tourOut(); for(const id of ['rsrp','sinr','best_server','rsrp'].filter(has)){ setLayer(id); await wait(2200); if(run!==tourRun) return; } }},
     cov?.models?.length>1&&{t:'Propagation models',b:'The same antennas, predicted with other models: a town (3GPP UMa), the countryside (3GPP RMa), and back. Choose yours in Layers; field measurements tell which one fits.',ring:'modBox',lay:true,
@@ -1166,7 +1307,7 @@ function makeSteps(){
         flyTo(new THREE.Vector3(x,Math.max(q.at.y+330,(groundAt(x,z)??0)+100),z),q.at); if(await landed(run)){ point=q; shinePoint(); showPoint(); } }},
     {t:'Choose a site',b:`${press} a mast on the map, or use the Site list. The camera flies to it${cov?', and the area it covers shines':''}.`,ring:'pick',go(){ exitPov(); showSite(a); }},
     {t:'Choose a cell',b:'The blue outline shows where the antenna points. The card gives its frequency, azimuth, tilt, height and served area.',ring:'info',go(){ tourCell(a,c); }},
-    cov&&{t:'Level at a place',b:`With a cell selected, ${press.toLowerCase()} the ground or a building: predicted RSRP, SINR, best cell and distance. Try it yourself.`,
+    cov&&{t:'Level at a place',b:`With a cell selected, ${press.toLowerCase()} the ground or a building: predicted RSRP, SINR, best cell and distance. The line shows if the antenna sees the place, past the terrain and the buildings: green clear, orange partly blocked, red blocked. Try it yourself.`,
       async go(run){ tourCell(a,c); if(await landed(run)) tourProbe(220); }},
     {t:'See what the antenna sees',b:`View from the antenna puts you in its place: real height, azimuth and tilt. The frame is its main lobe. ${touch?'Slide':'Drag'} to look around.`,ring:'povBar',
       async go(run){ tourPov(a,c); if(await landed(run)&&!calm.matches) sway={t:performance.now(),az:cell.az}; }},
@@ -1210,9 +1351,12 @@ function stepSway(){ // a slow look to both sides, once
 // ---------- render loop
 const v3=new THREE.Vector3();
 function frame(){
-  requestAnimationFrame(frame); if(fly) stepFly(); stepShine(); stepSway(); stepDrive(); if(pov) placePov(); else if(!fly) ctl.update(); scaleMasts(); updateHud(); placePoint(); placeArrow(); renderer.render(scene,cam);
+  requestAnimationFrame(frame); if(fly) stepFly(); stepShine(); stepSway(); stepDrive(); stepNav(); if(pov) placePov(); else if(!fly&&!free) ctl.update(); scaleMasts(); updateHud(); placePoint(); placeArrow(); renderer.render(scene,cam);
   const show=$('lyL').checked&&sites.visible, w=view.clientWidth, h=view.clientHeight;
-  for(const [el,m] of labels){ v3.copy(m.position); v3.y+=m.userData.h*m.scale.y; v3.project(cam);
+  for(const [el,m] of labels){
+    // The name goes under the mast when the line of sight goes up the screen, so that it does not hide it.
+    const under=m===losSite&&v3.copy(m.userData.ant).project(cam).y<v3.copy(point.at).project(cam).y; el.classList.toggle('under',under);
+    v3.copy(m.position); if(!under) v3.y+=m.userData.h*m.scale.y; v3.project(cam);
     const vis=show&&v3.z<1&&Math.abs(v3.x)<1.1&&Math.abs(v3.y)<1.1;
     el.style.display=vis?'block':'none'; if(vis){ el.style.left=((v3.x+1)/2*w)+'px'; el.style.top=((1-v3.y)/2*h)+'px'; el.classList.toggle('sel',m===selected);} }
 }

@@ -23,6 +23,8 @@ button starts a short guided tour. All sites in it are fictitious.
   dominance, pilot pollution and overshooting along a route, with a CSV log ([details](docs/drive-test.md))
 - See the handover zones, where two cells are within 3 dB, and the neighbours of each cell
 - Select a site and a cell, then click the ground or a building to read the predicted level there
+- See the line of sight from the antenna to that place: green when clear, orange when partly blocked,
+  red when the terrain or a building cuts it ([details](docs/line-of-sight.md))
 - Stand in place of an antenna, with its real height, azimuth and tilt, and see what it sees
 - In Unreal: change the azimuth or tilt, get the coverage computed again, and compare before, after and difference
 - Build the map of your own city from open data with one command
@@ -91,6 +93,10 @@ python -m http.server 8000 --directory viewer
 ```
 
 Open <http://localhost:8000>. The page loads three.js from a CDN, so the viewer needs internet access.
+
+The camera moves like in the Unreal editor: right drag to look around, left drag to go forward and turn,
+middle drag to slide, wheel to go forward, right button with W A S D Q E to fly, F to focus. On a phone:
+one finger moves the map, two fingers zoom and turn.
 
 **In Unreal Engine 5.9:** open `Unreal/AtlasScape/AtlasScape.uproject`, let Unreal
 compile the modules, then press Play. Press **C** to change the coverage layer and

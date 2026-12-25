@@ -94,8 +94,11 @@ click on the sky leaves the cell. Without a selected cell, buildings do not resp
 (option `bPickBuildingsOutside`). A map made before this feature has no building details: run
 `build_area.py` again with `--rebuild-map`.
 
+A line joins the antenna to the place: green when the line of sight is clear, orange when it is partly
+blocked, red when the terrain or a building cuts it. See [line of sight](line-of-sight.md).
+
 From afar, masts are drawn 6 times larger so that they stay visible. They return to their
-real size when the camera comes within 200 m.
+real size when the camera comes within 200 m, or when a line of sight starts from them.
 
 ### Simulate a drive test
 

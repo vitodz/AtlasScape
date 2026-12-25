@@ -245,6 +245,8 @@ void AAtlasPlayerController::SetAntennaView(bool bOn)
 void AAtlasPlayerController::ClearPoint()
 {
 	bPoint = bPointCell = bPointMap = bPointBefore = bPointWaiting = false;
+	PointNormal = FVector::UpVector;
+	UpdateLos();
 	PointSite = nullptr;
 	PointServer.Reset();
 }
@@ -365,6 +367,8 @@ void AAtlasPlayerController::ReadLevelAt(FVector2D Screen)
 	if (!bBuilding && !Landmark && !bGround) { TilePack->StopShine(); return; }   // the sky
 	bPoint = true;
 	PointWorld = bBuilding || Landmark ? FVector(Hit.ImpactPoint) : Ground;
+	PointNormal = bBuilding || Landmark ? FVector(Hit.ImpactNormal) : FVector::UpVector;
+	if ((PointNormal | Dir) > 0) { PointNormal = -PointNormal; }
 	UpdatePoint();
 	ShinePoint();
 }
@@ -387,6 +391,7 @@ void AAtlasPlayerController::UpdatePoint()
 	PointSite = Server;
 	// Another model or antenna: the light moves to the site that covers the place now.
 	if (Old != PointServer && TilePack->GetShiningCells().Num() > 0) { ShinePoint(); }
+	UpdateLos();
 	float Unused = 0;
 	FString Name;
 	bPointMap = TilePack->LevelsAt(PointWorld, false, PointBestDbm, PointSinrDb, PointBestCell);
@@ -394,6 +399,55 @@ void AAtlasPlayerController::UpdatePoint()
 	const FAtlasSector* S = GetSelectedCell();
 	bPointCell = S && TilePack->CellRsrpAt(S->Name, PointWorld, PointCellDbm);
 	bPointWaiting = S && !bPointCell && TilePack->IsComputing();
+}
+
+void AAtlasPlayerController::UpdateLos()
+{
+	const FAtlasSector* Cell = GetSelectedCell();
+	AAtlasSite* From = !bPoint ? nullptr : Cell ? SelectedSite.Get() : PointSite.Get();
+	if (LosSite.IsValid() && LosSite.Get() != From) { LosSite->bRealSize = false; }
+	if (!IsValid(From) || !GetTilePack()) { Los = FAtlasLosResult(); LosSite = nullptr; return; }
+	if (!Cell) { Cell = From->Sectors.FindByPredicate([this](const FAtlasSector& S) { return S.Name == PointServer; }); }
+	const float Freq = Cell && Cell->FreqMHz > 0 ? Cell->FreqMHz : 1800.f;
+	// In front of a wall, or 1.5 m above the ground or a roof.
+	const FVector To = FMath::Abs(PointNormal.Z) < 0.7 ? PointWorld + PointNormal.GetSafeNormal2D() * 50.0 : PointWorld + FVector(0, 0, 150.0);
+	const FVector Antenna = From->GetAntennaWorld();
+	if (Los.State != EAtlasLos::None && LosSite.Get() == From && LosFreq == Freq && LosTo.Equals(To, 0.1) && LosFrom.Equals(Antenna, 0.1)) { return; }
+	From->bRealSize = true;
+	LosSite = From;
+	LosFreq = Freq;
+	LosFrom = Antenna;
+	LosTo = To;
+	Los = TilePack->LineOfSight(Antenna, To, Freq);
+}
+
+FString AAtlasPlayerController::DescribeLos(bool bNumbers) const
+{
+	const TCHAR* What = Los.bBuilding ? TEXT("a building") : TEXT("the terrain");
+	const FString Where = Los.LengthM - Los.DistanceM < 50.0 ? FString(TEXT("just before this place"))
+		: Los.DistanceM < 1000.0 ? FString::Printf(TEXT("%.0f m from the antenna"), Los.DistanceM) : FString::Printf(TEXT("%.1f km from the antenna"), Los.DistanceM / 1000.0);
+	FString Text;
+	switch (Los.State)
+	{
+	case EAtlasLos::Clear: Text = TEXT("Clear line of sight"); break;
+	case EAtlasLos::Partial: Text = FString::Printf(TEXT("Partly blocked: %s in the Fresnel zone, %s"), What, *Where); break;
+	case EAtlasLos::Blocked: Text = Los.OverM < 10.0 ? FString::Printf(TEXT("No line of sight: %s %.1f m above the line, %s"), What, Los.OverM, *Where)
+		: FString::Printf(TEXT("No line of sight: %s %.0f m above the line, %s"), What, Los.OverM, *Where); break;
+	default: return FString();
+	}
+	return bNumbers ? Text + FString::Printf(TEXT(" | fresnel %.3f over %.2f at %.1f"), Los.Fresnel, Los.OverM, Los.DistanceM) : Text;
+}
+
+FString AAtlasPlayerController::TestLos(AAtlasSite* Site, FVector2D PlaceM, float FreqMHz)
+{
+	if (!IsValid(Site) || !GetTilePack()) { return FString(); }
+	FVector Place = TilePack->GetActorLocation() + FVector(PlaceM.X * 100.0, -PlaceM.Y * 100.0, 0), Ground;
+	if (!TilePack->RaycastTerrain(Place + FVector(0, 0, 1.0e6), FVector(0, 0, -1), Ground)) { return FString(); }
+	const FAtlasLosResult Kept = Los;
+	Los = TilePack->LineOfSight(Site->GetAntennaWorld(), Ground + FVector(0, 0, 150.0), FreqMHz);
+	const FString Text = DescribeLos(true);
+	Los = Kept;
+	return Text;
 }
 
 AAtlasSite* AAtlasPlayerController::GetShownSite(FVector& Place) const
@@ -465,6 +519,7 @@ void AAtlasPlayerController::ShowPlaceAndSite()
 	}
 	const bool bFromAntenna = P->bAntennaView;
 	if (bFromAntenna) { SetAntennaView(false); }
+	if (!bPoint) { PointNormal = FVector::UpVector; }
 	bPoint = true;   // the place under the mouse is kept, like a click
 	PointWorld = Place;
 	UpdatePoint();

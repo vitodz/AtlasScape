@@ -10,6 +10,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AtlasLos.h"
 #include "GameFramework/PlayerController.h"
 #include "AtlasPlayerController.generated.h"
 
@@ -59,6 +60,12 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") FString PointBestCell;
 	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") bool bPointBefore = false;    // PointBeforeDbm is known
 	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") float PointBeforeDbm = 0.f;
+	// Line of sight to the clicked place, from the selected cell or else from the site that covers it.
+	FAtlasLosResult Los;
+	FVector LosFrom = FVector::ZeroVector, LosTo = FVector::ZeroVector;
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") FString DescribeLos(bool bNumbers = false) const;
+	// The line of sight from a site to a place, as text (for tests). Place: metres east and north.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") FString TestLos(AAtlasSite* Site, FVector2D PlaceM, float FreqMHz);
 	// Site and cell that cover the clicked place (the site is null if it is not on the map).
 	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") TObjectPtr<AAtlasSite> PointSite;
 	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") FString PointServer;
@@ -135,6 +142,10 @@ private:
 	int32 SeenCoverageVersion = 0;
 	bool bPointWaiting = false;   // the level of the cell was not ready
 	void UpdatePoint();
+	void UpdateLos();
+	FVector PointNormal = FVector::UpVector;   // of the clicked wall, roof or ground
+	TWeakObjectPtr<AAtlasSite> LosSite;
+	float LosFreq = 0.f;
 	void FlyToCar();
 	void ShowRoute();
 	void ShinePoint();

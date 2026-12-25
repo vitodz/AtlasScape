@@ -201,6 +201,8 @@ public:
 	// Intersects a ray with the terrain (no collision needed). Returns false if it misses.
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") bool RaycastTerrain(const FVector& Start, const FVector& Direction, FVector& OutHit) const;
 
+	// Does the antenna see the place, past the terrain and the 3D buildings (hidden or not)?
+	struct FAtlasLosResult LineOfSight(const FVector& Antenna, const FVector& Place, float FreqMHz) const;
 	UFUNCTION(BlueprintPure, Category = "AtlasScape") bool IsLoaded() const { return bLoaded; }
 	UFUNCTION(BlueprintPure, Category = "AtlasScape") float GetLoadProgress() const;
 	UFUNCTION(BlueprintPure, Category = "AtlasScape") FString GetStatus() const { return Status; }
