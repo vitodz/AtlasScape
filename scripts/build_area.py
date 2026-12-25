@@ -27,6 +27,8 @@ import shutil
 import subprocess
 import sys
 
+from compute_coverage import PATHS, find_engine
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "scripts")
 PACKS = os.path.join(ROOT, "Unreal", "AtlasScape", "Content", "TilePack")
@@ -131,18 +133,6 @@ def pack_matches(pack, center, size_km):
     width = max(t["min_e"] + t["size_m"] for t in tiles) - min(t["min_e"] for t in tiles)
     return (abs(o["lat"] - center[0]) < 1e-6 and abs(o["lon"] - center[1]) < 1e-6 and
             0 <= width - size_km * 1000 < tiles[0]["size_m"])
-
-
-def find_engine(explicit):
-    names = [explicit] if explicit else [os.path.join(ROOT, d, n) for d in ("build", "Core/build")
-                                         for n in ("Release/atlasscape.exe", "atlasscape.exe", "atlasscape")]
-    for n in names:
-        if os.path.isfile(n):
-            return os.path.abspath(n)
-    sys.exit("AtlasScape engine not found. Compile it first (see README) or use --engine PATH.")
-
-
-PATHS = ("dem", "clutter", "clutter-table", "sites", "antennas")
 
 
 def parse_options(items):
@@ -265,18 +255,17 @@ def main():
     utm = [p["origin_easting"] + min(t["min_e"] for t in tiles), p["origin_northing"] + min(t["min_n"] for t in tiles),
            p["origin_easting"] + max(t["min_e"] + t["size_m"] for t in tiles),
            p["origin_northing"] + max(t["min_n"] + t["size_m"] for t in tiles)]
-    results = os.path.join(ROOT, "Data", "results", os.path.basename(pack))
     options = {"dem": dem + ".bil", "clutter": clutter + ".bil", "clutter-table": table, "sites": sites_csv,
                "utm-zone": p["zone"], "area": ",".join(f"{v:.3f}" for v in utm), "radius": radius, "res": res}
     if antennas:
         options["antennas"] = antennas
     options.update(parse_options(area.get("engine_options", [])))
-    run(engine, "coverage", *(x for k, v in options.items() for x in ("--" + k, v)), "--out", results)
-    run(py, os.path.join(SCRIPTS, "build_coverage_layers.py"), "--results", results, "--pack", pack)
-    # Same options for the 3D application, which computes again when an antenna is turned or tilted.
+    # Also read by the 3D application, which computes again when an antenna or the model is changed.
+    os.makedirs(os.path.join(pack, "coverage"), exist_ok=True)
     with open(os.path.join(pack, "coverage", "compute.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump({n: relative(v, pack) if n in PATHS else str(v) for n, v in options.items()}, f, indent=1)
         f.write("\n")
+    run(py, os.path.join(SCRIPTS, "compute_coverage.py"), pack, "--engine", engine)
 
     if not args.no_viewer:
         viewer_pack = os.path.join(ROOT, "viewer", "pack")

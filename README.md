@@ -40,7 +40,8 @@ button starts a short guided tour. All sites in it are fictitious.
 
 ## Radio engine
 
-- **Models:** free space, Okumura-Hata / COST-231, SPM (adjustable K1 to K6), Deygout diffraction, clutter losses
+- **Models:** SPM (adjustable K1 to K6), 3GPP TR 38.901 UMa and RMa, Okumura-Hata / COST-231, free space, with Deygout
+  diffraction and clutter losses. Choose the model live in both viewers ([details](docs/models.md))
 - **Results:** RSRP, best server, SINR, handover margin and next cell, path loss, statistics per sector
 - **Input:** ESRI BIL/HDR rasters, Planet/MSI antenna files, CSV sites
 - **Output:** BIL rasters, PNG images, and WGS84 bounds for draping in 3D

@@ -277,8 +277,35 @@ struct PathLossLayer {
     int c0 = 0, c1 = 0, r0 = 0, r1 = 0;
     double txE = 0, txN = 0, txTopM = 0;   // txTopM: altitude of the antenna
     std::vector<float> loss;
+    // What the terrain gives, whatever the model is. meanGround: NaN when the receiver is too near.
+    double txGround = 0;
+    std::vector<double> diffraction, meanGround;
     float at(int c, int r) const { return loss[static_cast<size_t>(r - r0) * (c1 - c0) + (c - c0)]; }
 };
+
+// Applies the model to one row of a layer.
+void lossRow(const Grid& g, const Sector& s, PathLossLayer& l, int r) {
+    const CoverageSettings& cfg = g.cfg;
+    for (int c = l.c0; c < l.c1; ++c) {
+        const double dx = g.xOf(c) - l.txE;
+        const double dy = g.yOf(r) - l.txN;
+        const double d = std::max(std::sqrt(dx * dx + dy * dy), 1.0);
+        if (d > cfg.maxRadiusM) continue;
+        const size_t i = static_cast<size_t>(r) * g.cols + c;
+        const size_t k = static_cast<size_t>(r - l.r0) * (l.c1 - l.c0) + (c - l.c0);
+        LinkInput in;
+        in.distanceM = d;
+        in.freqMhz = s.freqMhz;
+        in.txGroundM = l.txGround;
+        in.txHeightAglM = s.heightAglM;
+        in.rxGroundM = g.ground[i];
+        in.rxHeightAglM = cfg.rxHeightM;
+        in.clutterLossDb = g.clutterLoss[i];
+        in.diffractionDb = l.diffraction[k];
+        in.profileMeanGroundM = l.meanGround[k];
+        l.loss[k] = static_cast<float>(pathLossDb(cfg.model, in, cfg.spm, cfg.hataEnv));
+    }
+}
 
 PathLossLayer computePathLoss(const Grid& g, const Sector& s) {
     const CoverageSettings& cfg = g.cfg;
@@ -296,6 +323,7 @@ PathLossLayer computePathLoss(const Grid& g, const Sector& s) {
     PathLossLayer l;
     l.txE = tx.easting;
     l.txN = tx.northing;
+    l.txGround = txGround;
     l.txTopM = txGround + s.heightAglM;
     const double topN = g.minN + g.rows * res;
     l.c0 = std::max(0, static_cast<int>((tx.easting - cfg.maxRadiusM - g.minE) / res));
@@ -303,6 +331,8 @@ PathLossLayer computePathLoss(const Grid& g, const Sector& s) {
     l.r0 = std::max(0, static_cast<int>((topN - (tx.northing + cfg.maxRadiusM)) / res));
     l.r1 = std::max(l.r0, std::min(g.rows, static_cast<int>((topN - (tx.northing - cfg.maxRadiusM)) / res) + 1));
     l.loss.assign(static_cast<size_t>(l.c1 - l.c0) * (l.r1 - l.r0), kNoData);
+    l.diffraction.assign(l.loss.size(), 0.0);
+    l.meanGround.assign(l.loss.size(), std::numeric_limits<double>::quiet_NaN());
 
     g.parallelRows(l.r0, l.r1, [&](int r) {
         TerrainProfile tp;
@@ -311,24 +341,13 @@ PathLossLayer computePathLoss(const Grid& g, const Sector& s) {
             const double dx = g.xOf(c) - tx.easting;
             const double dy = g.yOf(r) - tx.northing;
             const double d = std::max(std::sqrt(dx * dx + dy * dy), 1.0);
-            if (d > cfg.maxRadiusM) continue;
-
-            LinkInput in;
-            in.distanceM = d;
-            in.freqMhz = s.freqMhz;
-            in.txGroundM = txGround;
-            in.txHeightAglM = s.heightAglM;
-            in.rxGroundM = g.ground[i];
-            in.rxHeightAglM = cfg.rxHeightM;
-            in.clutterLossDb = g.clutterLoss[i];
-            if (dem && d > 2 * step) {
-                nativeProfile(*dem, txDemX, txDemY, g.pixDemX[i], g.pixDemY[i], d, step, tp.points);
-                in.profileMeanGroundM = profileMeanGroundM(tp);
-                if (cfg.diffraction) in.diffractionDb = deygoutLossDb(tp, s.heightAglM, cfg.rxHeightM, s.freqMhz);
-            }
-            l.loss[static_cast<size_t>(r - l.r0) * (l.c1 - l.c0) + (c - l.c0)] =
-                static_cast<float>(pathLossDb(cfg.model, in, cfg.spm, cfg.hataEnv));
+            if (d > cfg.maxRadiusM || !dem || d <= 2 * step) continue;
+            const size_t k = static_cast<size_t>(r - l.r0) * (l.c1 - l.c0) + (c - l.c0);
+            nativeProfile(*dem, txDemX, txDemY, g.pixDemX[i], g.pixDemY[i], d, step, tp.points);
+            l.meanGround[k] = profileMeanGroundM(tp);
+            if (cfg.diffraction) l.diffraction[k] = deygoutLossDb(tp, s.heightAglM, cfg.rxHeightM, s.freqMhz);
         }
+        lossRow(g, s, l, r);
     });
     return l;
 }
@@ -494,6 +513,18 @@ void CoverageSession::update(size_t index, const Sector& s) {
         impl_->layers[index] = computePathLoss(impl_->grid, s);
 }
 
+void CoverageSession::setModel(const std::string& id) {
+    const ModelChoice& m = findModel(id);
+    Grid& g = impl_->grid;
+    if (&m == &findModel(g.cfg.model, g.cfg.hataEnv)) return;
+    g.cfg.model = m.kind;
+    g.cfg.hataEnv = m.env;
+    g.parallelRows(0, g.rows, [&](int r) {
+        for (size_t i = 0; i < impl_->layers.size(); ++i)
+            if (r >= impl_->layers[i].r0 && r < impl_->layers[i].r1) lossRow(g, impl_->sectors[i], impl_->layers[i], r);
+    });
+}
+
 CoverageResult CoverageSession::result() {
     Accumulator acc(impl_->grid, impl_->sectors);
     std::vector<const AntennaPattern*> ants;
@@ -527,7 +558,8 @@ CoverageSettings settingsFromOptions(const std::map<std::string, std::string>& o
         double num(const char* k, double def) const { return has(k) ? std::stod(o.at(k)) : def; }
     } a{options};
     CoverageSettings cfg;
-    cfg.model = parseModelKind(a.get("model", "spm"));
+    const ModelChoice& model = findModel(lower(a.get("model", "spm")));
+    cfg.model = model.kind;
     cfg.resolutionM = a.num("res", 25);
     cfg.maxRadiusM = a.num("radius", 15000);
     cfg.rxHeightM = a.num("rx-height", 1.5);
@@ -551,11 +583,12 @@ CoverageSettings settingsFromOptions(const std::map<std::string, std::string>& o
     cfg.spm.k5 = a.num("k5", cfg.spm.k5);
     cfg.spm.k6 = a.num("k6", cfg.spm.k6);
     cfg.spm.kClutter = a.num("kclutter", cfg.spm.kClutter);
-    const std::string env = a.get("hata-env", "urban");
+    const std::string env = a.get("hata-env");
     if (env == "dense") cfg.hataEnv = HataEnvironment::DenseUrban;
     else if (env == "suburban") cfg.hataEnv = HataEnvironment::Suburban;
     else if (env == "rural") cfg.hataEnv = HataEnvironment::Rural;
-    else cfg.hataEnv = HataEnvironment::Urban;
+    else if (env == "urban") cfg.hataEnv = HataEnvironment::Urban;
+    else cfg.hataEnv = model.env;
     return cfg;
 }
 

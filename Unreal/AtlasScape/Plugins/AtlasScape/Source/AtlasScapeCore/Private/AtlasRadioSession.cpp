@@ -71,7 +71,28 @@ bool FAtlasRadioSession::SectorRsrp(const FString& Sector, double Easting, doubl
 	return false;
 }
 
-FAtlasRadioResult FAtlasRadioSession::Compute(const TArray<FAtlasRadioAntenna>& Antennas)
+TArray<FAtlasRadioModel> FAtlasRadioSession::Models(const TMap<FString, FString>& Options)
+{
+	using namespace atlasscape;
+	TArray<FAtlasRadioModel> Out;
+	try
+	{
+		std::map<std::string, std::string> O;
+		for (const TCHAR* Key : {TEXT("model"), TEXT("hata-env")})
+		{
+			if (const FString* V = Options.Find(Key)) { O[TCHAR_TO_ANSI(Key)] = TCHAR_TO_ANSI(*(*V)); }
+		}
+		const CoverageSettings Cfg = settingsFromOptions(O);
+		const ModelChoice& First = findModel(Cfg.model, Cfg.hataEnv);
+		auto Add = [&Out](const ModelChoice& M) { Out.Add({ANSI_TO_TCHAR(M.id), ANSI_TO_TCHAR(M.label), ANSI_TO_TCHAR(M.note)}); };
+		Add(First);
+		for (const ModelChoice& M : modelChoices()) { if (M.listed && &M != &First) { Add(M); } }
+	}
+	catch (const std::exception&) {}
+	return Out;
+}
+
+FAtlasRadioResult FAtlasRadioSession::Compute(const TArray<FAtlasRadioAntenna>& Antennas, const FString& Model)
 {
 	using namespace atlasscape;
 	FAtlasRadioResult Out;
@@ -80,6 +101,7 @@ FAtlasRadioResult FAtlasRadioSession::Compute(const TArray<FAtlasRadioAntenna>& 
 	{
 		const double Start = FPlatformTime::Seconds();
 		CoverageSession& S = *Impl->Session;
+		if (!Model.IsEmpty()) { S.setModel(TCHAR_TO_ANSI(*Model)); }
 		for (const FAtlasRadioAntenna& A : Antennas)
 		{
 			const std::string Name = TCHAR_TO_UTF8(*A.Sector);

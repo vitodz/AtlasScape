@@ -150,7 +150,10 @@ void AAtlasTilePack::ClearLoaded()
 	RepaintQueue.Reset();
 	ComputeOptions.Reset();
 	Radio.Reset();
-	bComputing = bComputeAgain = bNewCoverage = false;
+	bComputing = bComputeAgain = bNewCoverage = bPrepared = false;
+	Models.Reset();
+	Model.Reset();
+	ShownModel.Reset();
 	ComputeError.Reset();
 	++LoadSerial;   // a calculation still running is for the old map
 	Tiles.Reset();
@@ -455,6 +458,8 @@ void AAtlasTilePack::OnCoverageIndex(const TArray<uint8>& Bytes)
 			for (const auto& Field : Options->Values) { ComputeOptions.Add(FString(*Field.Key), Field.Value->AsString()); }
 			// Two cores stay free for the 3D view.
 			ComputeOptions.Add(TEXT("threads"), FString::FromInt(FMath::Max(1, FPlatformMisc::NumberOfCoresIncludingHyperthreads() - 2)));
+			Models = FAtlasRadioSession::Models(ComputeOptions);
+			if (Models.Num() > 0) { Model = ShownModel = Models[0].Id; }
 		}
 	}
 	for (int32 i = 0; i < Coverage.Layers.Num(); ++i)
@@ -627,6 +632,21 @@ void AAtlasTilePack::PrepareCompute()
 	if (!Radio && ComputeOptions.Num() > 0) { StartCompute(); }
 }
 
+void AAtlasTilePack::SetModel(const FString& Id)
+{
+	if (Id == Model || !Models.ContainsByPredicate([&Id](const FAtlasRadioModel& M) { return M.Id == Id; })) { return; }
+	Model = Id;
+	bComputeAgain = true;
+	StartCompute();
+}
+
+void AAtlasTilePack::NextModel()
+{
+	if (Models.Num() == 0) { return; }
+	const int32 Now = Models.IndexOfByPredicate([this](const FAtlasRadioModel& M) { return M.Id == Model; });
+	SetModel(Models[(Now + 1) % Models.Num()].Id);
+}
+
 void AAtlasTilePack::StartCompute()
 {
 	if (bComputing || ComputeOptions.Num() == 0) { return; }   // OnComputed starts the next one
@@ -634,32 +654,37 @@ void AAtlasTilePack::StartCompute()
 	ComputeError.Reset();
 	const bool bChanged = bComputeAgain;
 	bComputeAgain = false;
-	TArray<FAtlasRadioAntenna> Antennas;
+	TArray<FAtlasRadioAntenna> Antennas, BaseAntennas;
 	for (const AAtlasSite* Site : SiteActors)
 	{
 		if (!IsValid(Site)) { continue; }
 		for (const FAtlasSector& S : Site->Sectors)
 		{
-			if (CanCompute(S.Name)) { Antennas.Add({S.Name, S.AzimuthDeg, S.MechTiltDeg, S.ElecTiltDeg}); }
+			if (!CanCompute(S.Name)) { continue; }
+			Antennas.Add({S.Name, S.AzimuthDeg, S.MechTiltDeg, S.ElecTiltDeg});
+			BaseAntennas.Add({S.Name, S.BaseAzimuthDeg, S.BaseMechTiltDeg, S.BaseElecTiltDeg});
 		}
 	}
 	const bool bOpen = !Radio.IsValid();
 	if (bOpen) { Radio = MakeShared<FAtlasRadioSession, ESPMode::ThreadSafe>(); }
-	Async(EAsyncExecution::Thread, [Weak = TWeakObjectPtr<AAtlasTilePack>(this), Session = Radio, Options = ComputeOptions, Antennas = MoveTemp(Antennas), bOpen, bChanged, Serial = LoadSerial]()
+	Async(EAsyncExecution::Thread, [Weak = TWeakObjectPtr<AAtlasTilePack>(this), Session = Radio, Options = ComputeOptions, Antennas = MoveTemp(Antennas), BaseAntennas = MoveTemp(BaseAntennas),
+		Used = Model, bNewModel = Model != ShownModel, bOpen, bChanged, Serial = LoadSerial]()
 	{
 		TSharedRef<FAtlasRadioResult, ESPMode::ThreadSafe> Result = MakeShared<FAtlasRadioResult, ESPMode::ThreadSafe>();
+		TSharedRef<FAtlasRadioResult, ESPMode::ThreadSafe> Base = MakeShared<FAtlasRadioResult, ESPMode::ThreadSafe>();
 		if (!bOpen || Session->Open(Options, Result->Error))
 		{
-			if (bChanged) { *Result = Session->Compute(Antennas); }
+			if (bChanged && bNewModel) { *Base = Session->Compute(BaseAntennas, Used); }
+			if (bChanged) { *Result = Session->Compute(Antennas, Used); }
 		}
-		AsyncTask(ENamedThreads::GameThread, [Weak, Result, bChanged, Serial]()
+		AsyncTask(ENamedThreads::GameThread, [Weak, Result, Base, Used, bChanged, Serial]()
 		{
-			if (Weak.IsValid() && Weak->LoadSerial == Serial) { Weak->OnComputed(*Result, bChanged); }
+			if (Weak.IsValid() && Weak->LoadSerial == Serial) { Weak->OnComputed(*Result, *Base, Used, bChanged); }
 		});
 	});
 }
 
-void AAtlasTilePack::OnComputed(const FAtlasRadioResult& Result, bool bChanged)
+void AAtlasTilePack::OnComputed(const FAtlasRadioResult& Result, const FAtlasRadioResult& Base, const FString& UsedModel, bool bChanged)
 {
 	bComputing = false;
 	if (!Result.Error.IsEmpty())
@@ -668,13 +693,16 @@ void AAtlasTilePack::OnComputed(const FAtlasRadioResult& Result, bool bChanged)
 		UE_LOG(LogAtlasScape, Warning, TEXT("Recalculation failed: %s"), *Result.Error);
 		if (Result.Cols == 0 && !bNewCoverage) { Radio.Reset(); }   // try to open the files again next time
 		bComputeAgain = false;
+		Model = ShownModel;
 		return;
 	}
 	if (bChanged)
 	{
 		if (Coverage.SetResult(Result, OriginEasting, OriginNorthing))
 		{
-			ComputeSeconds = static_cast<float>(Result.Seconds);
+			ComputeSeconds = static_cast<float>(Result.Seconds + Base.Seconds);
+			if (Base.Cols > 0) { BaseCoverage.SetResult(Base, OriginEasting, OriginNorthing); }
+			ShownModel = UsedModel;
 			bNewCoverage = false;
 			for (const AAtlasSite* Site : SiteActors)
 			{
@@ -686,7 +714,7 @@ void AAtlasTilePack::OnComputed(const FAtlasRadioResult& Result, bool bChanged)
 			ApplyCoverage();
 			PaintShine();   // the area of the cell has changed
 		}
-		else { ComputeError = TEXT("the computed grid does not match the map"); }
+		else { ComputeError = TEXT("the computed grid does not match the map"); Model = ShownModel; bComputeAgain = false; }
 	}
 	if (bComputeAgain) { StartCompute(); }
 }
@@ -1172,6 +1200,8 @@ void AAtlasTilePack::Tick(float DeltaSeconds)
 	LoadNextFile();
 	RepaintSome();
 	StepShine(DeltaSeconds);
+	// The terrain profiles are prepared once the map is there: the first change of model is then quick too.
+	if (bLoaded && !bPrepared) { bPrepared = true; PrepareCompute(); }
 }
 
 bool AAtlasTilePack::LoadNextFile()

@@ -52,6 +52,7 @@ Click **Play**. You should see:
 | Q / E | Turn |
 | Home | Overview |
 | C | Next coverage layer (RSRP, SINR, best server, handover zones, none) |
+| M | Next propagation model |
 | B | Show or hide the buildings |
 | Click a site or an antenna | Select the site or the cell; the area it covers shines |
 | Click the map | Show the site that covers the place; its area shines |
@@ -81,6 +82,15 @@ click on the sky leaves the cell. Without a selected cell, buildings do not resp
 
 From afar, masts are drawn 6 times larger so that they stay visible. They return to their
 real size when the camera comes within 200 m.
+
+### Choose the propagation model
+
+The **Propagation model** list, under the legend, changes the model of the whole map (see
+[models.md](models.md)). The terrain profiles are kept in memory, so the new map takes less
+than a second. The azimuths and tilts you changed stay, and **Before** is computed with the
+same model: it only shows the effect of the antennas. The choice is not kept for the next
+time; to change the model a map starts with, add `"engine_options": ["--model", "uma"]` to its
+area file. Like the changes of antenna, this needs `coverage/compute.json` and `Data/`.
 
 ### Change the azimuth or the tilt
 

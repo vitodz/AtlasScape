@@ -95,4 +95,9 @@ export replaces this file, the details are updated.
 - **Unreal:** in `Config/DefaultGame.ini`, set `PackDirectory=TilePack/biskra`,
   or start the game with `-AtlasPack=biskra`.
 
+Both viewers can show the map with several propagation models: see [models.md](models.md). For
+a map made before this choice existed, or after an update of the engine, run
+`python scripts/compute_coverage.py Unreal/AtlasScape/Content/TilePack/<map>`: only the
+coverage is computed again, with the sites and options of the map.
+
 The model is not calibrated: without field measurements, the levels are only indicative.

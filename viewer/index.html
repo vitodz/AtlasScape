@@ -145,6 +145,11 @@ body.lay #hud,body.lay #info,body.sel #hud{display:none!important}
       <ul id="legend"></ul>
       <p class="note">Model not calibrated</p>
     </div>
+    <div id="modBox" hidden>
+      <label for="mod">Propagation model</label>
+      <select id="mod"></select>
+      <p class="note" id="modN" aria-live="polite"></p>
+    </div>
   </div>
   <label><input type="checkbox" id="lyB" checked> Buildings (grey boxes)</label>
   <label><input type="checkbox" id="lyS" checked> Radio sites</label>
@@ -299,7 +304,7 @@ function covTexture(l){
 }
 function showCoverage(id){
   covLayer=cov?.layers.find(l=>l.id===id)||null;
-  $('covOpt').hidden=!covLayer; for(const k of ['hCovT','hCov']) $(k).hidden=!covLayer;
+  $('covOpt').hidden=!covLayer; $('modBox').hidden=!covLayer||!(cov.models?.length>1); for(const k of ['hCovT','hCov']) $(k).hidden=!covLayer;
   covU.covMix.value=covLayer?$('covO').value/100:0; $('covOV').textContent=$('covO').value+'%';
   if(!covLayer) return;
   covU.covMap.value=covTexture(covLayer); $('hCovT').textContent=covLayer.id==='best_server'?'Server':covLayer.id==='handover'?'Gap to next cell':covLayer.id.toUpperCase(); $('hCov').textContent='—';
@@ -308,13 +313,30 @@ function showCoverage(id){
   $('legend').replaceChildren(...items.map(e=>{ const li=document.createElement('li'), i=document.createElement('i');
     i.style.background=`rgb(${e.color.join()})`; li.append(i,e.label||e.name); return li; }));
 }
+// Same map with another propagation model (scripts/compute_coverage.py). Its files are read the first time it is chosen.
+let model='', asked='';
+async function setModel(id){
+  const m=cov?.models?.find(x=>x.id===id); if(!m||asked===id) return;
+  asked=id; $('mod').value=id; $('modN').textContent='Loading…';
+  try{
+    m.data??=await Promise.all([...cov.layers.map(l=>m.files[l.id]),m.files.second_server].map(async f=>{ const r=await fetch(cov.url(f)); if(!r.ok) throw new Error(f+': '+r.status); return grayPixels(await r.arrayBuffer()); }));
+  }catch(e){ if(asked!==id) return; asked=model; $('mod').value=model; $('modN').textContent=`${m.label} could not be loaded`; return; }
+  if(asked!==id) return;   // another one was chosen meanwhile
+  model=id; $('modN').textContent=m.note;
+  cov.layers.forEach((l,i)=>{ l.codes=m.data[i]; l.tex?.dispose(); l.tex=null; }); cov.second=m.data[cov.layers.length];
+  showCoverage($('cov').value);
+  hoverOff(); if(point){ point.srv=serverAt(point.at); showPoint(); }
+  if(selected){ const top=$('info').scrollTop; renderInfo(); $('info').scrollTop=top; }
+  if(shine.on) shineAgain();
+}
 // ---------- the area served by a site or a cell shines; the rest of the map does not change
-const shine={key:'',on:false,t:0,last:0};
+const shine={key:'',on:false,t:0,last:0,args:[]};
+function shineAgain(){ shine.key=''; if(point) shinePoint(); else shineOn(...shine.args); }   // the areas have changed
 function shineOff(){ shine.on=false; shine.key=''; }
 function shineOn(m,c,name){ // a site, one of its cells, or a sector known by its name only
   const l=cov?.layers.find(x=>x.sectors); if(!l) return;
   const names=new Set(name?[name]:c?[c.name]:m.userData.cells.map(x=>x.name)), pick=l.sectors.map(s=>names.has(s.name)), key=[...names].join();
-  if(shine.on&&shine.key===key) return;
+  if(shine.on&&shine.key===key) return; shine.args=[m,c,name];
   const {cols,rows}=cov.grid, a=new Float32Array(cols*rows); let any=false;
   for(let i=0;i<a.length;i++) if(l.codes[i]&&pick[l.codes[i]-1]){ a[i]=1; any=true; }
   if(!any) return shineOff();
@@ -366,6 +388,10 @@ async function start(){
       total+=cov.layers.length+(cov.handover?1:0);
       for(const l of cov.layers){ l.codes=await grayPixels(await fetchBuf(url(l.file))); $('cov').add(new Option(l.label,l.id)); }
       if(cov.handover) cov.second=await grayPixels(await fetchBuf(url(cov.handover.second_server)));
+      if(cov.models?.length>1){ // the first one is the model of the map, already read
+        cov.url=url; cov.models[0].data=[...cov.layers.map(l=>l.codes),cov.second]; model=asked=cov.models[0].id;
+        $('mod').replaceChildren(...cov.models.map(m=>new Option(m.label,m.id))); $('modN').textContent=cov.models[0].note;
+      }
       const g=cov.grid; covU.covBox.value.set(g.min_e,-(g.min_n+g.rows*g.res_m),g.cols*g.res_m,g.rows*g.res_m);
       $('covBox').hidden=false; $('cov').value=cov.layers[0].id; showCoverage($('cov').value);
     }catch(e){ console.warn('Coverage ignored:',e); cov=null; showCoverage(''); }
@@ -793,12 +819,13 @@ $('lyS').addEventListener('change',e=>sites.visible=e.target.checked);
 $('lyL').addEventListener('change',()=>{});
 $('scale').addEventListener('input',applyScale);
 $('cov').addEventListener('change',e=>showCoverage(e.target.value));
+$('mod').addEventListener('change',e=>setModel(e.target.value));
 $('covO').addEventListener('input',()=>showCoverage($('cov').value));
 $('home').addEventListener('click',()=>{ closeLayers(); home(); });
 
 // ---------- demo: a guided tour, only when the visitor asks for it
 // Each step puts the map in its own state, so Next, Back and Close work at any time.
-let tourAt=-1, tourRun=0, steps=[], sway=null;
+let tourModel='', tourAt=-1, tourRun=0, steps=[], sway=null;
 const touch=matchMedia('(pointer:coarse)').matches, press=touch?'Tap':'Click';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function landed(run){ do await wait(80); while(fly&&run===tourRun); return run===tourRun; }
@@ -832,6 +859,8 @@ function makeSteps(){
     {t:geo.name?`${geo.name} in 3D`:'The map in 3D',b:(cov?'Terrain, buildings and predicted radio coverage: green is strong, red is weak. ':'Terrain and buildings. ')+(touch?'One finger moves the map, two fingers zoom and rotate it.':'Drag to move, right drag to rotate, wheel to zoom.'),go(){ tourOut(); setLayer('rsrp'); }},
     cov&&{t:'Coverage layers',b:'RSRP is the signal level, SINR its quality, and Best server shows which cell serves each place. Watch them change.',ring:'covBox',lay:true,
       async go(run){ tourOut(); for(const id of ['rsrp','sinr','best_server','rsrp'].filter(has)){ setLayer(id); await wait(2200); if(run!==tourRun) return; } }},
+    cov?.models?.length>1&&{t:'Propagation models',b:'The same antennas, predicted with other models: a town (3GPP UMa), the countryside (3GPP RMa), and back. Choose yours in Layers; field measurements tell which one fits.',ring:'modBox',lay:true,
+      async go(run){ tourOut(); setLayer('rsrp'); tourModel=model; for(const id of ['uma','rma',model].filter(x=>cov.models.some(m=>m.id===x))){ await setModel(id); await wait(2400); if(run!==tourRun) return; } }},
     has('handover')&&{t:'Handover zones',b:`In pink, two cells are within ${cov.handover.margin_db} dB: this is where a moving phone can change cell. Select a cell to see its neighbours.`,ring:'covBox',lay:true,go(){ tourOut(); setLayer('handover'); }},
     {t:'Read any place',b:touch?'Tap the map: position, altitude, land cover and level appear at the bottom.':'Move the mouse over the map: position, altitude, land cover and level appear at the bottom left.',ring:'hud',
       async go(run){ tourOut(); setLayer('rsrp'); if(!await landed(run)) return; const q=renderer.domElement.getBoundingClientRect(); pending={clientX:q.left+q.width/2,clientY:q.top+q.height*.6}; }},
@@ -854,15 +883,16 @@ function makeSteps(){
 function tourCard(n,title,text,back,next){ $('tourN').textContent=n; $('tourT').textContent=title; $('tourB').innerHTML=text; $('tourP').textContent=back; $('tourF').textContent=next; $('tour').hidden=false; }
 function unring(){ for(const e of document.querySelectorAll('.ring')) e.classList.remove('ring'); }
 function showStep(i){
-  const s=steps[tourAt=i], last=i===steps.length-1; tourRun++; sway=null; unring(); clearPoint();
+  const s=steps[tourAt=i], last=i===steps.length-1; tourRun++; tourModelBack(); sway=null; unring(); clearPoint();
   document.body.classList.add('tour');
   tourCard(`Demo · ${i+1} of ${steps.length}`,s.t,s.b,i?'Back':'Close',last?'Explore the map':'Next');
   s.go(tourRun);
   document.body.classList.toggle('lay',!!s.lay); $('layBtn').setAttribute('aria-expanded',!!s.lay);
-  if(s.ring) $(s.ring).classList.add('ring'); $('layers').scrollTop=0;
+  if(s.ring) $(s.ring).classList.add('ring'); $('layers').scrollTop=0; if(s.ring&&s.lay) $(s.ring).scrollIntoView({block:'nearest'});
 }
 function startTour(){ remember(); steps=makeSteps(); showStep(0); $('tourF').focus({preventScroll:true}); }
-function endTour(){ remember(); tourRun++; tourAt=-1; sway=null; unring(); closeLayers(); document.body.classList.remove('tour'); $('tour').hidden=true; }
+function tourModelBack(){ if(tourModel) setModel(tourModel); tourModel=''; }   // the model chosen before the demo
+function endTour(){ remember(); tourRun++; tourModelBack(); tourAt=-1; sway=null; unring(); closeLayers(); document.body.classList.remove('tour'); $('tour').hidden=true; }
 function remember(){ try{ localStorage.setItem('atlasDemo','seen'); }catch(e){} }
 function offerTour(){ // small invitation on the first visit; the map stays usable
   if(!sites.children.length) return; $('tourGo').hidden=false;

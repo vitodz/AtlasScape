@@ -39,6 +39,7 @@ private:
 	void DrawHoverLabel(class AAtlasPlayerController& PC);
 	void DrawArrow(class AAtlasPlayerController& PC);
 	void DrawCoverageLegend(float X, float Y, const struct FAtlasCoverageLayer& Layer);
+	void DrawModels(class AAtlasTilePack& Pack, float X, float Y, float Bottom);
 	struct FButton { FBox2D Box; FString Text; TFunction<void()> Run; };
 	TArray<FButton> Buttons;
 	int32 SitePage = 0;

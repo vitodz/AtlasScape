@@ -13,6 +13,8 @@ and writes, for the area of the pack only:
      handover = level of the best cell minus the next one on the same frequency, in dB;
                 code 255 = no other cell
   coverage/second_server.png  that next cell, coded like best_server
+With --models (see compute_coverage.py), the same images for each other propagation model, in
+coverage/<model>/, listed under "models" in coverage.json.
 Also adds "coverage": "coverage/coverage.json" to georef.json.
 Needs: numpy, pillow.
 """
@@ -141,66 +143,82 @@ def server_colors(servers, count):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--results", required=True, help="output folder of 'atlasscape coverage'")
+    source = ap.add_mutually_exclusive_group(required=True)
+    source.add_argument("--results", help="output folder of 'atlasscape coverage'")
+    source.add_argument("--models", help="JSON list of {id, label, note, results}, the model of the map first (compute_coverage.py)")
     ap.add_argument("--pack", required=True, help="tile pack folder (with georef.json)")
     args = ap.parse_args()
 
     georef_path = os.path.join(args.pack, "georef.json")
     with open(georef_path, encoding="utf-8") as f:
         geo = json.load(f)
-    out = os.path.join(args.pack, "coverage")
-    os.makedirs(out, exist_ok=True)
+    models = [{"results": args.results}]
+    if args.models:
+        with open(args.models, encoding="utf-8") as f:
+            models = json.load(f)
 
-    layers, grid = [], None
+    grid = None
 
-    def add(name, codes, window_grid, info):
+    def read(results, name):
+        """Part of a result that covers the pack, and its nodata value."""
         nonlocal grid
-        if grid is not None and grid != window_grid:
-            raise SystemExit(f"{name}.bil is not on the same grid as the other results.")
-        grid = window_grid
-        Image.fromarray(codes, "L").save(os.path.join(out, name + ".png"), optimize=True)
-        layers.append({"id": name, "file": f"coverage/{name}.png", **info})
-        print(f"{name:12s} {codes.shape[1]} x {codes.shape[0]}, {100 * np.mean(codes > 0):.1f} % covered")
-
-    for name, label, unit, offset, scale, legend in VALUE_LAYERS:
-        data, hdr = read_bil(os.path.join(args.results, name + ".bil"))
+        data, hdr = read_bil(os.path.join(results, name + ".bil"))
         window, g = pack_window(geo, hdr)
-        add(name, encode(data[window], float(hdr["NODATA"]), offset, scale), g, {
-            "label": label, "unit": unit, "offset": offset, "scale": scale,
-            "legend": [{"min": m if m is not None else -1000, "color": list(c), "label": t} for m, c, t in legend]})
+        if grid is not None and grid != g:
+            raise SystemExit(f"{name}.bil is not on the same grid as the other results.")
+        grid = g
+        return data[window], float(hdr["NODATA"])
 
-    data, hdr = read_bil(os.path.join(args.results, "best_server.bil"))
-    window, g = pack_window(geo, hdr)
-    servers = data[window].astype(int)
-    with open(os.path.join(args.results, "sectors_report.csv"), encoding="utf-8") as f:
-        names = [row["sector"] for row in csv.DictReader(f)]
-    if len(names) > 255:
-        raise SystemExit("best_server: more than 255 sectors does not fit in an 8-bit layer.")
-    add("best_server", np.where(servers >= 0, servers + 1, 0).astype(np.uint8), g, {
-        "label": "Best server",
-        "sectors": [{"name": n, "color": c} for n, c in zip(names, server_colors(servers, len(names)))]})
+    def sector_codes(servers):
+        return np.where(servers >= 0, servers.astype(int) + 1, 0).astype(np.uint8)
 
-    data, hdr = read_bil(os.path.join(args.results, "handover.bil"))
-    window, g = pack_window(geo, hdr)
-    add("handover", encode(data[window], float(hdr["NODATA"]), -0.25, 0.25), g, {
-        "label": "Handover zones", "unit": "dB", "offset": -0.25, "scale": 0.25, "alone": 255,
-        "legend": [{"min": m if m is not None else -1000, "color": list(c), "label": t} for m, c, t in HANDOVER]})
-    data, hdr = read_bil(os.path.join(args.results, "second_server.bil"))
-    window, g = pack_window(geo, hdr)
-    if g != grid:
-        raise SystemExit("second_server.bil is not on the same grid as the other results.")
-    second = np.where(data[window] >= 0, data[window].astype(int) + 1, 0).astype(np.uint8)
-    Image.fromarray(second, "L").save(os.path.join(out, "second_server.png"), optimize=True)
-    handover = {"margin_db": HANDOVER_DB, "second_server": "coverage/second_server.png"}
+    index, names = None, None
+    for m in models:
+        with open(os.path.join(m["results"], "sectors_report.csv"), encoding="utf-8") as f:
+            sectors = [row["sector"] for row in csv.DictReader(f)]
+        if len(sectors) > 255:
+            raise SystemExit("best_server: more than 255 sectors does not fit in an 8-bit layer.")
+        if names is not None and names != sectors:
+            raise SystemExit("The models were not computed with the same sectors.")
+        names = sectors
+        # The model of the map is in coverage/, the others in a folder each.
+        folder = "coverage" if index is None else "coverage/" + m["id"]
+        os.makedirs(os.path.join(args.pack, folder), exist_ok=True)
 
-    with open(os.path.join(out, "coverage.json"), "w", encoding="utf-8", newline="\n") as f:
-        json.dump({"format": "AtlasScape coverage 1", "grid": grid, "layers": layers, "handover": handover}, f, indent=1)
+        def save(name, codes):
+            Image.fromarray(codes, "L").save(os.path.join(args.pack, folder, name + ".png"), optimize=True)
+            print(f"{folder}/{name + '.png':18s} {codes.shape[1]} x {codes.shape[0]}, {100 * np.mean(codes > 0):.1f} % covered")
+            return f"{folder}/{name}.png"
+
+        layers = []
+        for name, label, unit, offset, scale, legend in VALUE_LAYERS:
+            layers.append({"id": name, "file": save(name, encode(*read(m["results"], name), offset, scale)),
+                           "label": label, "unit": unit, "offset": offset, "scale": scale,
+                           "legend": [{"min": k if k is not None else -1000, "color": list(c), "label": t} for k, c, t in legend]})
+        servers, _ = read(m["results"], "best_server")
+        if index is None:   # a sector keeps its colour with every model
+            colors = server_colors(servers.astype(int), len(names))
+        layers.append({"id": "best_server", "file": save("best_server", sector_codes(servers)), "label": "Best server",
+                       "sectors": [{"name": n, "color": c} for n, c in zip(names, colors)]})
+        layers.append({"id": "handover", "file": save("handover", encode(*read(m["results"], "handover"), -0.25, 0.25)),
+                       "label": "Handover zones", "unit": "dB", "offset": -0.25, "scale": 0.25, "alone": 255,
+                       "legend": [{"min": k if k is not None else -1000, "color": list(c), "label": t} for k, c, t in HANDOVER]})
+        second = save("second_server", sector_codes(read(m["results"], "second_server")[0]))
+        if index is None:
+            index = {"format": "AtlasScape coverage 1", "grid": grid, "layers": layers,
+                     "handover": {"margin_db": HANDOVER_DB, "second_server": second}}
+        if "id" in m:
+            index.setdefault("models", []).append({"id": m["id"], "label": m["label"], "note": m.get("note", ""),
+                                                   "files": {**{x["id"]: x["file"] for x in layers}, "second_server": second}})
+
+    with open(os.path.join(args.pack, "coverage", "coverage.json"), "w", encoding="utf-8", newline="\n") as f:
+        json.dump(index, f, indent=1)
         f.write("\n")
     geo["coverage"] = "coverage/coverage.json"
     with open(georef_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(geo, f, indent=2, ensure_ascii=False)
         f.write("\n")
-    print("Written", out)
+    print("Written", os.path.join(args.pack, "coverage"))
 
 
 if __name__ == "__main__":

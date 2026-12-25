@@ -10,6 +10,7 @@
 #include "GameFramework/Actor.h"
 #include "AtlasCoverage.h"
 #include "AtlasLandmark.h"
+#include "AtlasRadioSession.h"
 #include "AtlasTilePack.generated.h"
 
 class UProceduralMeshComponent;
@@ -19,9 +20,6 @@ class AAtlasGroundTile;
 class AAtlasRoadLayer;
 class AAtlasBuildingTile;
 class AAtlasLandmark;
-class FAtlasRadioSession;
-struct FAtlasRadioAntenna;
-struct FAtlasRadioResult;
 
 // Which calculation is shown once an antenna has been changed.
 UENUM(BlueprintType)
@@ -124,6 +122,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") void PrepareCompute();
 	// Changes the antenna of a cell and computes the coverage again in the background.
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") void SetAntenna(AAtlasSite* Site, int32 Sector, float AzimuthDeg, float MechTiltDeg, float ElecTiltDeg);
+	// Propagation model. The whole map is computed again, "before" too: Before / After only shows the antennas.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") void SetModel(const FString& Id);
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") void NextModel();
+	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") FString GetModel() const { return Model; }
+	// Models to choose from; empty if this map cannot be computed again.
+	const TArray<FAtlasRadioModel>& GetModels() const { return Models; }
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") void SetCompare(EAtlasCompare Mode);
 	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") EAtlasCompare GetCompare() const { return Compare; }
 	// True once a new calculation differs from the one of the pack.
@@ -289,6 +293,9 @@ private:
 	TSharedPtr<FAtlasRadioSession, ESPMode::ThreadSafe> Radio;
 	bool bComputing = false, bComputeAgain = false, bNewCoverage = false;
 	FString ComputeError;
+	TArray<FAtlasRadioModel> Models;
+	FString Model, ShownModel;   // asked for, and the one of the coverage on the map
+	bool bPrepared = false;
 	float ComputeSeconds = 0.f;
 	int32 CoverageVersion = 0, LoadSerial = 0;
 	TMap<FString, FVector3f> SavedAntennas;   // cell -> azimuth, mechanical tilt, electrical tilt
@@ -296,7 +303,8 @@ private:
 	FString SettingsPath() const;
 	void LoadAntennas();
 	void StartCompute();
-	void OnComputed(const FAtlasRadioResult& Result, bool bChanged);
+	// Base: with the antennas of the pack, when the model has changed; otherwise empty.
+	void OnComputed(const FAtlasRadioResult& Result, const FAtlasRadioResult& Base, const FString& UsedModel, bool bChanged);
 	static bool ServedAreaIn(const FAtlasCoverage& In, const FString& SectorName, float& AreaKm2, float& MeanRsrpDbm);
 	bool bBuildingsVisible = true;
 	void OnTileFile(const FPendingFile& File, const TArray<uint8>& Bytes);

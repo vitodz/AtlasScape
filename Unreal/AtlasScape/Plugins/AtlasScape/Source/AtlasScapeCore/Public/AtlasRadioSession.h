@@ -11,6 +11,12 @@ struct FAtlasRadioAntenna
 	double AzimuthDeg = 0, MechTiltDeg = 0, ElecTiltDeg = 0;
 };
 
+// Propagation model that the user can choose.
+struct FAtlasRadioModel
+{
+	FString Id, Label, Note;
+};
+
 struct FAtlasRadioResult
 {
 	FString Error;                         // empty = OK
@@ -33,7 +39,10 @@ public:
 	bool Open(const TMap<FString, FString>& Options, FString& OutError);
 	// Level of one sector at a UTM position, with the antennas of the last calculation. Not while Compute runs.
 	bool SectorRsrp(const FString& Sector, double Easting, double Northing, float& OutDbm);
-	FAtlasRadioResult Compute(const TArray<FAtlasRadioAntenna>& Antennas);
+	// Model: a name of Models(); the terrain is not read again, so changing it is quick. Empty = no change.
+	FAtlasRadioResult Compute(const TArray<FAtlasRadioAntenna>& Antennas, const FString& Model = FString());
+	// Models to propose. The one of the options comes first.
+	static TArray<FAtlasRadioModel> Models(const TMap<FString, FString>& Options);
 
 private:
 	struct FImpl;

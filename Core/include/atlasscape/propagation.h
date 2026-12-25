@@ -19,6 +19,12 @@ double freeSpaceLossDb(double distanceM, double freqMhz);
 enum class HataEnvironment { DenseUrban, Urban, Suburban, Rural };
 double hataLossDb(double distanceM, double freqMhz, double txHeightM, double rxHeightM, HataEnvironment env);
 
+// 3GPP TR 38.901 outdoor models (table 7.4.1-1): urban macro and rural macro cells.
+// The line-of-sight and blocked losses are averaged with the line-of-sight probability of table 7.4.2-1;
+// clear = false when the terrain hides the antenna: the blocked formula alone. Distance along the ground.
+double umaLossDb(double distanceM, double freqMhz, double txHeightM, double rxHeightM, bool clear);
+double rmaLossDb(double distanceM, double freqMhz, double txHeightM, double rxHeightM, bool clear);
+
 // ITU-R P.526 single knife-edge diffraction loss J(v) in dB.
 double knifeEdgeLossDb(double v);
 
@@ -59,10 +65,24 @@ struct SpmParams {
     double kClutter = 1.0;
 };
 
-enum class ModelKind { FreeSpace, Hata, Spm };
+enum class ModelKind { FreeSpace, Hata, Spm, UMa, RMa };
 
 ModelKind parseModelKind(const std::string& s);
 std::string modelKindName(ModelKind k);
+
+// Models by name, for the command line and the lists of the applications.
+struct ModelChoice {
+    const char* id;
+    const char* label;
+    const char* note;      // where it applies
+    ModelKind kind;
+    HataEnvironment env;   // Hata only
+    bool listed;           // false: not proposed in the lists (same map as another one before calibration)
+};
+const std::vector<ModelChoice>& modelChoices();
+// Throws if the name is unknown.
+const ModelChoice& findModel(const std::string& id);
+const ModelChoice& findModel(ModelKind kind, HataEnvironment env);
 
 struct LinkInput {
     double distanceM = 0;
@@ -83,6 +103,8 @@ double profileMeanGroundM(const TerrainProfile& profile);
 
 double effectiveTxHeightM(const LinkInput& in);
 
+// Terrain diffraction is added to every model. The clutter losses are relative to a built-up area:
+// they only apply to the models made for one (SPM, urban Hata, UMa).
 double pathLossDb(ModelKind model, const LinkInput& in, const SpmParams& spm = {},
                   HataEnvironment hataEnv = HataEnvironment::Urban);
 

@@ -339,5 +339,79 @@
  "handover": {
   "margin_db": 3,
   "second_server": "coverage/second_server.png"
- }
+ },
+ "models": [
+  {
+   "id": "spm",
+   "label": "SPM",
+   "note": "Standard model with land cover, 150-2000 MHz",
+   "files": {
+    "rsrp": "coverage/rsrp.png",
+    "sinr": "coverage/sinr.png",
+    "best_server": "coverage/best_server.png",
+    "handover": "coverage/handover.png",
+    "second_server": "coverage/second_server.png"
+   }
+  },
+  {
+   "id": "uma",
+   "label": "3GPP UMa",
+   "note": "Towns, masts above the roofs, 4G and 5G",
+   "files": {
+    "rsrp": "coverage/uma/rsrp.png",
+    "sinr": "coverage/uma/sinr.png",
+    "best_server": "coverage/uma/best_server.png",
+    "handover": "coverage/uma/handover.png",
+    "second_server": "coverage/uma/second_server.png"
+   }
+  },
+  {
+   "id": "rma",
+   "label": "3GPP RMa",
+   "note": "Countryside, 4G and 5G",
+   "files": {
+    "rsrp": "coverage/rma/rsrp.png",
+    "sinr": "coverage/rma/sinr.png",
+    "best_server": "coverage/rma/best_server.png",
+    "handover": "coverage/rma/handover.png",
+    "second_server": "coverage/rma/second_server.png"
+   }
+  },
+  {
+   "id": "hata-suburban",
+   "label": "Hata suburban",
+   "note": "Edge of towns, 150-2000 MHz",
+   "files": {
+    "rsrp": "coverage/hata-suburban/rsrp.png",
+    "sinr": "coverage/hata-suburban/sinr.png",
+    "best_server": "coverage/hata-suburban/best_server.png",
+    "handover": "coverage/hata-suburban/handover.png",
+    "second_server": "coverage/hata-suburban/second_server.png"
+   }
+  },
+  {
+   "id": "hata-rural",
+   "label": "Hata rural",
+   "note": "Open country, 150-2000 MHz",
+   "files": {
+    "rsrp": "coverage/hata-rural/rsrp.png",
+    "sinr": "coverage/hata-rural/sinr.png",
+    "best_server": "coverage/hata-rural/best_server.png",
+    "handover": "coverage/hata-rural/handover.png",
+    "second_server": "coverage/hata-rural/second_server.png"
+   }
+  },
+  {
+   "id": "fspl",
+   "label": "Free space",
+   "note": "Terrain only: the best possible case",
+   "files": {
+    "rsrp": "coverage/fspl/rsrp.png",
+    "sinr": "coverage/fspl/sinr.png",
+    "best_server": "coverage/fspl/best_server.png",
+    "handover": "coverage/fspl/handover.png",
+    "second_server": "coverage/fspl/second_server.png"
+   }
+  }
+ ]
 }

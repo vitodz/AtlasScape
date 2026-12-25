@@ -386,6 +386,40 @@ void AAtlasHUD::DrawLobe(AAtlasPlayerController& PC)
 	}
 }
 
+// Choice of the propagation model, under the legend: the whole list, or one button when there is no room.
+void AAtlasHUD::DrawModels(AAtlasTilePack& Pack, float X, float Y, float Bottom)
+{
+	const TArray<FAtlasRadioModel>& Models = Pack.GetModels();
+	if (Models.Num() < 2) { return; }
+	const FAtlasRadioModel* Now = Models.FindByPredicate([&Pack](const FAtlasRadioModel& M) { return M.Id == Pack.GetModel(); });
+	if (!Now) { return; }
+	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
+	const float Pad = 8.f, Lh = LineHeight(), Row = Lh + 12.f;
+	auto Width = [&](const FString& T) { float Tw = 0, Th = 0; GetTextSize(T, Tw, Th, Font, TextScale); return Tw; };
+	const FString Title = TEXT("Propagation model"), Wait = TEXT("computing...");
+	// The width does not change with the choice.
+	float W = Width(Title);
+	for (const FAtlasRadioModel& M : Models) { W = FMath::Max3(W, Width(M.Label) + 14.f, Width(M.Note)); }
+	const bool bAll = Y + 2 * Lh + Models.Num() * Row + 2 * Pad + 4.f <= Bottom;
+	const float H = 2 * Lh + (bAll ? Models.Num() : 1) * Row + 2 * Pad;
+	Buttons.Add({FBox2D(FVector2D(X, Y), FVector2D(X + W + 2 * Pad, Y + H)), FString(), nullptr});
+	Cards.Add(Buttons.Last().Box);
+	DrawRect(FLinearColor(0.02f, 0.05f, 0.1f, 0.75f), X, Y, W + 2 * Pad, H);
+	DrawText(Title, FLinearColor::White, X + Pad, Y + Pad, Font, TextScale);
+	float By = Y + Pad + Lh + 4.f;
+	TWeakObjectPtr<AAtlasTilePack> Weak(&Pack);
+	for (const FAtlasRadioModel& M : Models)
+	{
+		if (!bAll && &M != Now) { continue; }
+		DrawButton(X + Pad, By, M.Label, &M == Now, [Weak, Id = M.Id, bAll]()
+		{
+			if (Weak.IsValid()) { if (bAll) { Weak->SetModel(Id); } else { Weak->NextModel(); } }
+		}, W);
+		By += Row;
+	}
+	DrawText(Pack.IsComputing() ? Wait : Now->Note, FLinearColor(0.7f, 0.75f, 0.8f), X + Pad, By, Font, TextScale);
+}
+
 // Settings of the selected cell: azimuth, tilt, before / after.
 void AAtlasHUD::DrawAntennaBar(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 {
@@ -510,6 +544,7 @@ void AAtlasHUD::DrawHUD()
 	DrawPanel(12, 12, Top, Dark);
 	const FAtlasCoverageLayer* Coverage = Pack ? Pack->GetActiveCoverage() : nullptr;
 	if (Coverage) { DrawCoverageLegend(12, 72 * TextScale, *Coverage); }
+	const float UnderLegend = Coverage && Cards.Num() > 0 ? Cards.Last().Max.Y + 8.f : 0.f;
 
 	// Under the mouse
 	TArray<FString> Hover;
@@ -528,6 +563,7 @@ void AAtlasHUD::DrawHUD()
 		Hover.Add(TEXT("Move the mouse over the map to read coordinates"));
 	}
 	DrawPanel(12, -40, Hover, Dark);
+	if (Coverage) { DrawModels(*Pack, 12, UnderLegend, Cards.Last().Min.Y - 8.f); }
 
 	// Selected site
 	float Bottom = -40.f;   // the next panel goes above
@@ -642,7 +678,7 @@ void AAtlasHUD::DrawHUD()
 
 	// Help and attribution
 	TArray<FString> Help = {TEXT("Left drag: move   Right drag: rotate   Wheel: zoom   Click a site or an antenna: select   Home: overview")};
-	if (Pack && Pack->HasCoverage()) { Help.Add(TEXT("C: next coverage layer   B: show or hide buildings")); }
+	if (Pack && Pack->HasCoverage()) { Help.Add(FString(TEXT("C: next coverage layer   ")) + (Pack->GetModels().Num() > 1 ? TEXT("M: next propagation model   ") : TEXT("")) + TEXT("B: show or hide buildings")); }
 	if (Pack && Pack->GetSites().Num() > 0) { Help.Add(bAntenna ? TEXT("V: leave the view   N: next cell   Click the ground or a building: predicted RSRP") : PC && PC->GetSelectedCell() ? TEXT("V: view from the antenna   N: next cell   Click the ground or a building: predicted RSRP") : TEXT("Click the map: the site that covers the place shines   Click an empty place: the light stops")); }
 	if (Pack && !Pack->GetAttribution().IsEmpty()) { Help.Add(Pack->GetAttribution()); }
 	DrawPanel(-12, 12, Help, FLinearColor(0.02f, 0.05f, 0.1f, 0.55f));

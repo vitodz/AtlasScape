@@ -70,6 +70,38 @@ static void testPropagation() {
         CHECK_NEAR(pathLossDb(ModelKind::Spm, in), hataLossDb(d, 900, 30, 1.5, HataEnvironment::Urban), 1e-6);
     }
 
+    // 3GPP TR 38.901, against values computed separately from the tables.
+    CHECK_NEAR(umaLossDb(15, 1800, 25, 1.5, true), 64.902, 1e-3);
+    CHECK_NEAR(umaLossDb(100, 1800, 25, 1.5, true), 90.343, 1e-3);
+    CHECK_NEAR(umaLossDb(1000, 3500, 25, 1.5, true), 141.085, 1e-3);
+    CHECK_NEAR(umaLossDb(3000, 1800, 30, 1.5, false), 154.532, 1e-3);
+    CHECK_NEAR(rmaLossDb(100, 800, 35, 1.5, true), 72.108, 1e-3);
+    CHECK_NEAR(rmaLossDb(2000, 1800, 35, 1.5, true), 132.311, 1e-3);
+    CHECK_NEAR(rmaLossDb(5000, 1800, 30, 1.5, true), 153.255, 1e-3);
+    CHECK_NEAR(rmaLossDb(5000, 800, 30, 1.5, false), 146.411, 1e-3);
+    // Every model grows with the distance and stays above free space; land cover only counts for the urban ones.
+    for (const auto& m : modelChoices()) {
+        LinkInput k;
+        k.freqMhz = 1800;
+        k.txHeightAglM = 30;
+        double last = 0;
+        for (double d = 30; d < 12000; d *= 1.3) {
+            k.distanceM = d;
+            const double loss = pathLossDb(m.kind, k, {}, m.env);
+            CHECK(loss > last && loss >= freeSpaceLossDb(d, 1800) - 1e-9);
+            last = loss;
+        }
+        const double open = pathLossDb(m.kind, k, {}, m.env);
+        k.clutterLossDb = 5;
+        const std::string id = m.id;
+        const bool urban = id == "spm" || id == "uma" || id == "hata" || id == "hata-dense";
+        CHECK_NEAR(pathLossDb(m.kind, k, {}, m.env) - open, urban ? 5.0 : 0.0, 1e-9);
+        CHECK(std::string(findModel(m.kind, m.env).id) == id);
+        const CoverageSettings byName = settingsFromOptions({{"model", id}});
+        CHECK(byName.model == m.kind && byName.hataEnv == m.env);
+    }
+    CHECK(settingsFromOptions({{"model", "hata"}, {"hata-env", "rural"}}).hataEnv == HataEnvironment::Rural);
+
     // Flat profile: no diffraction. A ridge in the middle: positive loss.
     TerrainProfile flat;
     for (int i = 0; i <= 100; ++i) flat.points.push_back({i * 100.0, 0.0});
@@ -198,6 +230,17 @@ static void testCoverage() {
         CHECK(same(t, s2));
         session.update(0, s1);
         CHECK(same(s1, s2));
+        // Another model: same result as a full computation with it, also after an antenna has changed.
+        for (const char* id : {"uma", "rma", "hata-rural", "fspl", "spm"}) {
+            sc.model = findModel(id).kind;
+            sc.hataEnv = findModel(id).env;
+            session.setModel(id);
+            CHECK(same(s1, s2));
+            session.update(0, t);
+            CHECK(same(t, s2));
+            session.update(0, s1);
+        }
+        CHECK(before.bestRsrp.data() == session.result().bestRsrp.data());
         // One sector alone: the strongest one is the level of the map, in every pixel.
         const CoverageResult map = session.result();
         const GeoRef& mg = map.bestRsrp.geoRef();

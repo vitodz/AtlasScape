@@ -324,8 +324,11 @@ void AAtlasPlayerController::UpdatePoint()
 {
 	if (!bPoint || !GetTilePack()) { return; }
 	AAtlasSite* Server = nullptr;
+	const FString Old = PointServer;
 	TilePack->ServerAt(PointWorld, PointServer, PointColor, Server);
 	PointSite = Server;
+	// Another model or antenna: the light moves to the site that covers the place now.
+	if (Old != PointServer && TilePack->GetShiningCells().Num() > 0) { ShinePoint(); }
 	float Unused = 0;
 	FString Name;
 	bPointMap = TilePack->LevelsAt(PointWorld, false, PointBestDbm, PointSinrDb, PointBestCell);
@@ -524,6 +527,7 @@ void AAtlasPlayerController::PlayerTick(float DeltaTime)
 	if (IsInputKeyDown(EKeys::E)) { P->StopFlying(); P->Orbit(60.f * DeltaTime, 0); }
 	if (WasInputKeyJustPressed(EKeys::Home)) { GoHome(); }
 	if (Pack && WasInputKeyJustPressed(EKeys::C)) { Pack->CycleCoverageLayer(); }
+	if (Pack && WasInputKeyJustPressed(EKeys::M)) { Pack->NextModel(); }
 	if (Pack && WasInputKeyJustPressed(EKeys::B))
 	{
 		Pack->SetBuildingsVisible(!Pack->AreBuildingsVisible());

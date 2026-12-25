@@ -9,7 +9,8 @@
 //   --dem-utm-zone N      UTM zone of the DEM when its header has no CRS (default 31)
 //   --clutter FILE        clutter classes (.bil/.hdr)   --clutter-table FILE  code,name,loss_db
 //   --antennas DIR        folder with .msi antenna files
-//   --model spm|hata|fspl (default spm)
+//   --model NAME          spm (default), uma, rma, hata, hata-suburban, hata-rural, hata-dense, fspl
+//                         ("atlasscape models" gives the list)
 //   --res M               output resolution in metres (default 25)
 //   --radius M            computation radius per sector (default 15000)
 //   --utm-zone N          UTM zone of the results (default: zone of the first sector)
@@ -20,7 +21,7 @@
 //   --threads N
 //   --min-rsrp DBM        pixels below are "no service" (default -140)
 //   --k1 .. --k6, --kclutter   SPM coefficients (K1 automatic from Hata if omitted)
-//   --hata-env dense|urban|suburban|rural   (model hata only)
+//   --hata-env dense|urban|suburban|rural   (same as --model hata-...)
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -65,8 +66,9 @@ Args parse(int argc, char** argv) {
 void usage() {
     std::cout << "AtlasScape - radio planning engine\n\n"
                  "  atlasscape coverage --sites sites.csv --out DIR [--dem dem.bil] [--clutter c.bil --clutter-table t.csv]\n"
-                 "                      [--antennas DIR] [--model spm|hata|fspl] [--res 25] [--radius 15000]\n"
+                 "                      [--antennas DIR] [--model spm|uma|rma|hata-suburban|...] [--res 25] [--radius 15000]\n"
                  "  atlasscape point    --sites sites.csv --sector NAME --lat LAT --lon LON [same options]\n"
+                 "  atlasscape models   propagation models, one per line: name, label, use, 1 if shown in the viewers\n"
                  "  atlasscape hillshade --dem dem.bil --out dem.png\n";
 }
 
@@ -104,7 +106,7 @@ int cmdCoverage(const Args& a) {
     const fs::path out = a.get("out");
     fs::create_directories(out);
 
-    std::cout << "Model    : " << modelKindName(cfg.model) << ", res " << cfg.resolutionM << " m, radius "
+    std::cout << "Model    : " << findModel(cfg.model, cfg.hataEnv).id << ", res " << cfg.resolutionM << " m, radius "
               << cfg.maxRadiusM << " m, diffraction " << (cfg.diffraction ? "on" : "off") << "\n";
     const auto t0 = std::chrono::steady_clock::now();
     CoverageResult r = computeCoverage(in.sectors, lib, in.dem ? &*in.dem : nullptr,
@@ -191,6 +193,11 @@ int main(int argc, char** argv) {
         if (a.command == "coverage") return cmdCoverage(a);
         if (a.command == "point") return cmdPoint(a);
         if (a.command == "hillshade") return cmdHillshade(a);
+        if (a.command == "models") {
+            for (const auto& m : modelChoices())
+                std::cout << m.id << "\t" << m.label << "\t" << m.note << "\t" << (m.listed ? 1 : 0) << "\n";
+            return 0;
+        }
         usage();
         return a.command.empty() || a.command == "help" || a.command == "--help" ? 0 : 1;
     } catch (const std::exception& e) {

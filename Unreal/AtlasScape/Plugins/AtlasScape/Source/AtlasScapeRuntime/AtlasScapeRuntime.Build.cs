@@ -7,11 +7,11 @@ public class AtlasScapeRuntime : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
-			"Core", "CoreUObject", "Engine", "InputCore", "ProceduralMeshComponent"
+			"Core", "CoreUObject", "Engine", "InputCore", "ProceduralMeshComponent", "AtlasScapeCore"
 		});
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"ImageWrapper", "Json", "HTTP", "AtlasScapeCore"
+			"ImageWrapper", "Json", "HTTP"
 		});
 		if (Target.bBuildEditor)
 		{

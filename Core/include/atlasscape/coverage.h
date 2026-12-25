@@ -108,8 +108,8 @@ CoverageResult computeCoverage(const std::vector<Sector>& sectors, AntennaLibrar
 // Settings from "name -> value" options, with the names of the command line (res, radius, k1...).
 CoverageSettings settingsFromOptions(const std::map<std::string, std::string>& options);
 
-// Coverage that can be updated: turning or tilting an antenna does not change the path loss,
-// so the slow part is kept for every sector and only the antenna gains are computed again.
+// Coverage that can be updated. The slow part, the terrain profiles, is kept for every sector: another model only
+// applies its formula again, and turning or tilting an antenna only computes the antenna gains again.
 class CoverageSession {
 public:
     CoverageSession(std::vector<Sector> sectors, const std::string& antennaDir, std::unique_ptr<Raster> dem,
@@ -119,6 +119,8 @@ public:
     const std::vector<Sector>& sectors() const;
     // The path loss is computed again only if the position, height or frequency changed.
     void update(size_t index, const Sector& s);
+    // Same terrain with another propagation model (a name of modelChoices()): quick, the profiles are kept.
+    void setModel(const std::string& id);
     CoverageResult result();
     // Level of one sector alone in the pixel of a UTM position (dBm). False outside its radius or the area.
     bool sectorRsrp(size_t index, double easting, double northing, double& rsrpDbm);

@@ -78,6 +78,40 @@ double hataLossDb(double distanceM, double f, double hb, double hm, HataEnvironm
     return L;
 }
 
+double umaLossDb(double distanceM, double freqMhz, double hBs, double hUt, bool clear) {
+    const double d2 = std::max(distanceM, 10.0), fGhz = freqMhz / 1000.0, dh = hBs - hUt;
+    const double d3 = std::sqrt(d2 * d2 + dh * dh), f20 = 20.0 * log10c(fGhz);
+    const double breakM = 4.0 * std::max(hBs - 1.0, 0.1) * std::max(hUt - 1.0, 0.1) * freqMhz * 1e6 / kSpeedOfLight;
+    const double los = d2 <= breakM ? 28.0 + 22.0 * log10c(d3) + f20
+                                    : 28.0 + 40.0 * log10c(d3) + f20 - 9.0 * log10c(breakM * breakM + dh * dh);
+    const double nlos = std::max(los, 13.54 + 39.08 * log10c(d3) + f20 - 0.6 * (hUt - 1.5));
+    // Probability for a receiver up to 13 m above ground.
+    const double p = !clear ? 0.0 : d2 <= 18.0 ? 1.0 : 18.0 / d2 + std::exp(-d2 / 63.0) * (1.0 - 18.0 / d2);
+    return p * los + (1.0 - p) * nlos;
+}
+
+double rmaLossDb(double distanceM, double freqMhz, double hBs, double hUt, bool clear) {
+    constexpr double h = 5.0, w = 20.0;   // default building height and street width (m)
+    hBs = std::clamp(hBs, 10.0, 150.0);
+    hUt = std::clamp(hUt, 1.0, 10.0);
+    const double d2 = std::max(distanceM, 10.0), fGhz = freqMhz / 1000.0, dh = hBs - hUt;
+    const double h172 = std::pow(h, 1.72);
+    auto near = [&](double d) {
+        return 20.0 * log10c(40.0 * kPi * d * fGhz / 3.0) + std::min(0.03 * h172, 10.0) * log10c(d) -
+               std::min(0.044 * h172, 14.77) + 0.002 * log10c(h) * d;
+    };
+    const double d3 = std::sqrt(d2 * d2 + dh * dh);
+    const double breakM = 2.0 * kPi * hBs * hUt * freqMhz * 1e6 / kSpeedOfLight;
+    const double los = d2 <= breakM ? near(d3) : near(breakM) + 40.0 * log10c(d3 / breakM);
+    const double lu = log10c(11.75 * hUt);
+    const double blocked = 161.04 - 7.1 * log10c(w) + 7.5 * log10c(h) -
+                           (24.37 - 3.7 * (h / hBs) * (h / hBs)) * log10c(hBs) +
+                           (43.42 - 3.1 * log10c(hBs)) * (log10c(d3) - 3.0) + 20.0 * log10c(fGhz) - (3.2 * lu * lu - 4.97);
+    const double nlos = std::max(los, blocked);
+    const double p = !clear ? 0.0 : d2 <= 10.0 ? 1.0 : std::exp(-(d2 - 10.0) / 1000.0);
+    return p * los + (1.0 - p) * nlos;
+}
+
 double knifeEdgeLossDb(double v) {
     if (v <= -0.78) return 0.0;
     return 6.9 + 20.0 * std::log10(std::sqrt((v - 0.1) * (v - 0.1) + 1.0) + v - 0.1);
@@ -112,10 +146,39 @@ double deygoutLossDb(const TerrainProfile& profile, double txHeightAglM, double 
 ModelKind parseModelKind(const std::string& s) {
     std::string l;
     for (char c : s) l += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (l == "fspl" || l == "freespace") return ModelKind::FreeSpace;
-    if (l == "hata" || l == "cost231") return ModelKind::Hata;
-    if (l == "spm") return ModelKind::Spm;
-    throw std::runtime_error("Unknown propagation model: " + s + " (fspl | hata | spm)");
+    return findModel(l).kind;
+}
+
+const std::vector<ModelChoice>& modelChoices() {
+    using K = ModelKind;
+    using E = HataEnvironment;
+    static const std::vector<ModelChoice> all = {
+        {"spm", "SPM", "Standard model with land cover, 150-2000 MHz", K::Spm, E::Urban, true},
+        {"uma", "3GPP UMa", "Towns, masts above the roofs, 4G and 5G", K::UMa, E::Urban, true},
+        {"rma", "3GPP RMa", "Countryside, 4G and 5G", K::RMa, E::Rural, true},
+        {"hata-suburban", "Hata suburban", "Edge of towns, 150-2000 MHz", K::Hata, E::Suburban, true},
+        {"hata-rural", "Hata rural", "Open country, 150-2000 MHz", K::Hata, E::Rural, true},
+        {"fspl", "Free space", "Terrain only: the best possible case", K::FreeSpace, E::Urban, true},
+        {"hata", "Hata urban", "Towns, 150-2000 MHz", K::Hata, E::Urban, false},
+        {"hata-dense", "Hata dense urban", "Large cities, 150-2000 MHz", K::Hata, E::DenseUrban, false},
+    };
+    return all;
+}
+
+const ModelChoice& findModel(const std::string& id) {
+    const std::string name = id == "freespace" ? "fspl" : id == "cost231" ? "hata" : id;
+    std::string known;
+    for (const auto& m : modelChoices()) {
+        if (name == m.id) return m;
+        known += (known.empty() ? "" : " | ") + std::string(m.id);
+    }
+    throw std::runtime_error("Unknown propagation model: " + id + " (" + known + ")");
+}
+
+const ModelChoice& findModel(ModelKind kind, HataEnvironment env) {
+    for (const auto& m : modelChoices())
+        if (m.kind == kind && (kind != ModelKind::Hata || m.env == env)) return m;
+    return modelChoices().front();
 }
 
 std::string modelKindName(ModelKind k) {
@@ -123,6 +186,8 @@ std::string modelKindName(ModelKind k) {
         case ModelKind::FreeSpace: return "fspl";
         case ModelKind::Hata: return "hata";
         case ModelKind::Spm: return "spm";
+        case ModelKind::UMa: return "uma";
+        case ModelKind::RMa: return "rma";
     }
     return "?";
 }
@@ -149,10 +214,20 @@ double pathLossDb(ModelKind model, const LinkInput& in, const SpmParams& spm, Ha
     const double d = std::max(in.distanceM, 1.0);
     switch (model) {
         case ModelKind::FreeSpace:
-            return freeSpaceLossDb(d, in.freqMhz) + in.diffractionDb + in.clutterLossDb;
+            return freeSpaceLossDb(d, in.freqMhz) + in.diffractionDb;
         case ModelKind::Hata: {
             const double base = hataLossDb(d, in.freqMhz, effectiveTxHeightM(in), in.rxHeightAglM, hataEnv);
-            return std::max(base, freeSpaceLossDb(d, in.freqMhz)) + in.diffractionDb + in.clutterLossDb;
+            const bool urban = hataEnv == HataEnvironment::Urban || hataEnv == HataEnvironment::DenseUrban;
+            return std::max(base, freeSpaceLossDb(d, in.freqMhz)) + in.diffractionDb + (urban ? in.clutterLossDb : 0.0);
+        }
+        case ModelKind::UMa: {
+            const double base = umaLossDb(d, in.freqMhz, in.txHeightAglM, in.rxHeightAglM, in.diffractionDb <= 0.0);
+            // Open land lowers the loss, but never below free space.
+            return std::max(base + in.clutterLossDb, freeSpaceLossDb(d, in.freqMhz)) + in.diffractionDb;
+        }
+        case ModelKind::RMa: {
+            const double base = rmaLossDb(d, in.freqMhz, in.txHeightAglM, in.rxHeightAglM, in.diffractionDb <= 0.0);
+            return std::max(base, freeSpaceLossDb(d, in.freqMhz)) + in.diffractionDb;
         }
         case ModelKind::Spm: {
             const double heff = effectiveTxHeightM(in);
