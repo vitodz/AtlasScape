@@ -50,6 +50,9 @@ private:
 	void DrawPoint(class AAtlasPlayerController& PC);
 	void DrawLobe(class AAtlasPlayerController& PC);
 	void DrawAntennaBar(class AAtlasPlayerController& PC, class AAtlasTilePack& Pack);
+	float PickerBottom = 0.f;
+	void DrawDriveMarks(class AAtlasPlayerController& PC);   // on the map, under the panels
+	void DrawDrivePanel(class AAtlasPlayerController& PC, class AAtlasTilePack& Pack);
 	void DrawBeam(class AAtlasPlayerController& PC, class AAtlasTilePack& Pack);
 	void DrawPanel(float X, float Y, const TArray<FString>& Lines, const FLinearColor& Background);
 };

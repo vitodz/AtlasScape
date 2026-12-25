@@ -19,6 +19,8 @@ button starts a short guided tour. All sites in it are fictitious.
 
 - Fly over a city in 3D with its terrain, buildings and predicted coverage (RSRP, SINR, best server)
 - Point at any place to see which site covers it; an arrow leads to the site when it is out of view
+- Simulate a drive test on the roads: level, quality, serving cell and handovers along a route,
+  with a CSV log ([details](docs/drive-test.md))
 - See the handover zones, where two cells are within 3 dB, and the neighbours of each cell
 - Select a site and a cell, then click the ground or a building to read the predicted level there
 - Stand in place of an antenna, with its real height, azimuth and tilt, and see what it sees
@@ -92,7 +94,7 @@ Open <http://localhost:8000>. The page loads three.js from a CDN, so the viewer 
 
 **In Unreal Engine 5.9:** open `Unreal/AtlasScape/AtlasScape.uproject`, let Unreal
 compile the modules, then press Play. Press **C** to change the coverage layer and
-**B** to show or hide buildings. The map shown at start is `PackDirectory` in
+**B** or **R** to show or hide buildings or roads. The map shown at start is `PackDirectory` in
 `Config/DefaultGame.ini`. See the [Unreal guide](docs/unreal.md).
 
 ## Known limits
@@ -100,7 +102,7 @@ compile the modules, then press Play. Press **C** to change the coverage layer a
 - The model needs calibration with drive-test measurements.
 - Copernicus GLO-30 is a surface model: it includes buildings and trees, so
   diffraction can be counted twice in cities.
-- The bundled maps have no roads or landmarks. The scripts to add them are in `scripts/`.
+- The bundled maps have no landmarks. The scripts to add them are in `scripts/`.
 
 ## Roadmap
 

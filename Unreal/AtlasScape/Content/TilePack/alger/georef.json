@@ -254,5 +254,6 @@
   ],
   "coverage": "coverage/coverage.json",
   "name": "Algiers",
-  "demo_sites": true
+  "demo_sites": true,
+  "roads_file": "roads.json"
 }

@@ -190,7 +190,7 @@ def main():
     # ---- map, from public data (kept and reused)
     data = os.path.join(ROOT, "Data", area_id)
     os.makedirs(data, exist_ok=True)
-    dem, clutter, buildings = (os.path.join(data, n) for n in ("dem", "clutter", "buildings.geojson"))
+    dem, clutter, buildings, roads = (os.path.join(data, n) for n in ("dem", "clutter", "buildings.geojson", "roads.geojson"))
     table = os.path.join(ROOT, "samples", "clutter", "worldcover_classes.csv")
     pack = os.path.join(PACKS, area_id)
     if args.sites:
@@ -223,6 +223,8 @@ def main():
         build = True
     else:
         build = False
+    if not (same and old.get("near") == near and os.path.isfile(roads)):
+        jobs.append([py, os.path.join(SCRIPTS, "fetch_overture_roads.py"), "--bbox", *near, "--out", roads])
     if jobs:
         print("Downloading public data (a few minutes the first time)")
         run_together(jobs)
@@ -232,6 +234,7 @@ def main():
         run(py, os.path.join(SCRIPTS, "build_tile_pack.py"), "--center", *center, "--size-km", area["size_km"],
             "--dem", dem, "--clutter", clutter, "--clutter-table", table, "--buildings", buildings, "--out", pack,
             "--tile-km", area.get("tile_km", 2), "--step", area.get("step_m", 30))
+    run(py, os.path.join(SCRIPTS, "build_roads.py"), "--pack", pack, "--roads", roads)
 
     # ---- sites
     sites_csv = os.path.join(pack, "sites.csv")

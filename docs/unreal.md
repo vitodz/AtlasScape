@@ -54,6 +54,9 @@ Click **Play**. You should see:
 | C | Next coverage layer (RSRP, SINR, best server, handover zones, none) |
 | M | Next propagation model |
 | B | Show or hide the buildings |
+| R | Show or hide the roads |
+| T | Open or close the simulated drive test |
+| Space | Start or pause the drive test |
 | Click a site or an antenna | Select the site or the cell; the area it covers shines |
 | Click the map | Show the site that covers the place; its area shines |
 | Click an empty place or the sky | The light stops |
@@ -82,6 +85,12 @@ click on the sky leaves the cell. Without a selected cell, buildings do not resp
 
 From afar, masts are drawn 6 times larger so that they stay visible. They return to their
 real size when the camera comes within 200 m.
+
+### Simulate a drive test
+
+Press **T**, then click the start and the arrival. A car follows the roads and shows the predicted
+RSRP and SINR, the serving cell and the handovers. Click the graph to move the car, or the map to
+go further. **Save CSV** writes the log in `Saved/AtlasScape/`. See [drive-test.md](drive-test.md).
 
 ### Choose the propagation model
 

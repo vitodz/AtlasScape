@@ -2,6 +2,7 @@
 #include "AtlasHUD.h"
 
 #include "AtlasPlayerController.h"
+#include "AtlasDriveTest.h"
 #include "AtlasSite.h"
 #include "AtlasBuildingTile.h"
 #include "AtlasLandmark.h"
@@ -255,6 +256,7 @@ void AAtlasHUD::DrawPicker(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 	DrawRect(FLinearColor(0.02f, 0.05f, 0.1f, 0.75f), X, Top, W, Y + Pad - Top);
 	Buttons.Add({Panel, FString(), nullptr});   // clicks on the panel do not reach the map
 	Cards.Add(Panel);
+	PickerBottom = Panel.Max.Y + 8.f;
 
 	TWeakObjectPtr<AAtlasPlayerController> WeakPC(&PC);
 	float Ry = Top + Pad;
@@ -300,6 +302,122 @@ void AAtlasHUD::DrawPicker(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 	DrawText(Label, FLinearColor::White, X + Pad + Side + 8.f, Cy, Font, TextScale);
 	Buttons.Add({FBox2D(FVector2D(X + Pad, Y - Row), FVector2D(X + W - Pad, Y)), Label,
 		[WeakPC]() { if (WeakPC.IsValid()) { WeakPC->bOverflight = !WeakPC->bOverflight; } }});
+}
+
+// Route, places already driven in the colours of the layer, handovers, and a line to the serving site.
+void AAtlasHUD::DrawDriveMarks(AAtlasPlayerController& PC)
+{
+	const AAtlasDriveTest* D = PC.Drive;
+	if (!IsValid(D)) { return; }
+	const FLinearColor Dark(0.005f, 0.015f, 0.04f, 1.f), Pink(0.67f, 0.f, 0.26f, 1.f), Blue(0.f, 0.1f, 0.68f, 1.f);
+	auto Mark = [this, &PC](const FVector& World, const FLinearColor& Border, const FLinearColor& Color, float Half, float Edge, FVector2D* Last)
+	{
+		FVector2D S;
+		if (!PC.ProjectWorldLocationToScreen(World, S) || S.X < 0 || S.Y < 0 || S.X > Canvas->ClipX || S.Y > Canvas->ClipY) { return; }
+		if (Last) { if (FVector2D::DistSquared(S, *Last) < 25.0) { return; } *Last = S; }   // no need for two marks at the same place
+		DrawRect(Border, S.X - Half - Edge, S.Y - Half - Edge, 2 * (Half + Edge), 2 * (Half + Edge));
+		DrawRect(Color, S.X - Half, S.Y - Half, 2 * Half, 2 * Half);
+	};
+	const TArray<FAtlasDriveSample>& Samples = D->GetResult().Samples;
+	const TArray<FVector>& Places = D->GetSamplePlaces();
+	const int32 Now = D->CurrentIndex();
+	FVector2D Last(-1e6, -1e6);
+	for (int32 i = Now + 1; i < Places.Num(); ++i) { Mark(Places[i], Dark, FLinearColor::White, 1.5f, 1.5f, &Last); }
+	Last = FVector2D(-1e6, -1e6);
+	for (int32 i = 0; i <= Now && i < Places.Num(); ++i) { Mark(Places[i], Dark, D->SampleColor(Samples[i]), 3.5f, 1.5f, &Last); }
+	const TArray<FAtlasDriveHandover>& Handovers = D->GetResult().Handovers;
+	for (int32 i = 0; i < Handovers.Num(); ++i) { if (Samples.IsValidIndex(Now) && Handovers[i].TimeS <= Samples[Now].TimeS + 1e-6) { Mark(D->GetHandoverPlaces()[i], FLinearColor::White, Pink, 5.5f, 2.f, nullptr); } }
+	for (const FVector& Stop : D->GetStopPlaces()) { Mark(Stop, FLinearColor::White, Blue, 5.5f, 2.f, nullptr); }
+	FVector2D A, B;
+	if (const AAtlasSite* Site = D->CurrentSite())
+	{
+		if (PC.ProjectWorldLocationToScreen(D->GetActorLocation(), A) && PC.ProjectWorldLocationToScreen(Site->GetAntennaWorld(), B)) { DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor::White, 1.5f); }
+	}
+}
+
+void AAtlasHUD::DrawDrivePanel(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
+{
+	if (!Pack.GetRoads() || !Pack.HasCoverage()) { return; }
+	TWeakObjectPtr<AAtlasPlayerController> Weak(&PC);
+	const bool bOpen = PC.IsDriveOpen();
+	const float ButtonW = 380.f * TextScale, Row = LineHeight() + 12.f;
+	const float Bx = Canvas->ClipX - ButtonW - 12.f, By = bOpen || PickerBottom <= 0 ? 92.f * TextScale : PickerBottom;
+	DrawButton(Bx, By, bOpen ? TEXT("Close the drive test (T)") : TEXT("Drive test (T)"), bOpen, [Weak, bOpen]() { if (Weak.IsValid()) { Weak->SetDriveOpen(!bOpen); } }, ButtonW);
+	Cards.Add(Buttons.Last().Box);
+	AAtlasDriveTest* D = PC.Drive;
+	if (!IsValid(D)) { return; }
+
+	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
+	const float Pad = 10.f, W = FMath::Min(640.f * TextScale, Canvas->ClipX - 24.f), Line = LineHeight() + 3.f, Graph = 90.f * TextScale;
+	const bool bResult = D->HasResult();
+	const float H = 2 * Pad + 2 * Line + (bResult ? 5 * Line + Graph + 8.f + Row : 0.f);
+	const float X = (Canvas->ClipX - W) / 2, Top = Canvas->ClipY - H - 40.f;
+	const FBox2D Panel(FVector2D(X, Top), FVector2D(X + W, Top + H));
+	DrawRect(FLinearColor(0.02f, 0.05f, 0.1f, 0.85f), X, Top, W, H);
+	Buttons.Add({Panel, FString(), nullptr});
+	Cards.Add(Panel);
+	float Y = Top + Pad;
+	auto Text = [&](const FString& T, const FLinearColor& C = FLinearColor::White) { DrawText(T, C, X + Pad, Y, Font, TextScale); Y += Line; };
+	const FLinearColor Accent(1.f, 0.36f, 0.05f, 1.f), Pink(1.f, 0.2f, 0.55f, 1.f);
+	Text(TEXT("Simulated drive test"), Accent);
+	Text(D->HasRoute() && !bResult ? FString(TEXT("Computing...")) : D->Message);
+	if (!bResult) { return; }
+
+	const FAtlasDriveResult& R = D->GetResult();
+	const FAtlasDriveSample& S = *D->Current();
+	const FAtlasDrivePlace P = D->GetRoute()->At(D->TimeS);
+	auto Clock = [](double T) { return FString::Printf(TEXT("%d:%02d"), FMath::FloorToInt32(T / 60), FMath::FloorToInt32(T) % 60); };
+	const double End = D->GetDurationS();
+	Text(FString::Printf(TEXT("%s / %s   %.2f km   %.0f km/h"), *Clock(D->TimeS), *Clock(End), P.DistanceM / 1000, P.Kmh));
+	FString Now = S.bTunnel ? FString(TEXT("Tunnel: no prediction")) : S.Cell == INDEX_NONE ? FString(TEXT("No service"))
+		: FString::Printf(TEXT("RSRP %.1f dBm   SINR %.1f dB   cell %s"), S.RsrpDbm, S.SinrDb, *D->CellName(S.Cell));
+	const FAtlasDriveHandover* Just = nullptr;
+	for (const FAtlasDriveHandover& Ho : R.Handovers) { if (Ho.TimeS <= S.TimeS + 1e-6 && D->TimeS - Ho.TimeS < 8.0) { Just = &Ho; } }
+	if (Just) { Now += FString::Printf(TEXT("   %s from %s"), Just->bPingPong ? TEXT("ping-pong") : TEXT("handover"), *D->CellName(Just->From)); }
+	Text(Now, Just ? Pink : FLinearColor::White);
+
+	// RSRP along the route; a click moves the car there.
+	const float Gx = X + Pad, Gw = W - 2 * Pad, Gy = Y + 2.f;
+	auto Px = [&](double T) { return static_cast<float>(Gx + T / End * Gw); };
+	auto Py = [&](double V) { return static_cast<float>(Gy + 3 + FMath::Clamp((-60.0 - V) / 75.0, 0.0, 1.0) * (Graph - 6)); };
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), Gx, Gy, Gw, Graph);
+	for (const double V : {-75.0, -105.0})
+	{
+		DrawLine(Gx, Py(V), Gx + Gw, Py(V), FLinearColor(1, 1, 1, 0.25f), 1.f);
+		DrawText(FString::Printf(TEXT("%.0f"), V), FLinearColor(1, 1, 1, 0.5f), Gx + 3.f, Py(V), Font, TextScale * 0.8f);
+	}
+	for (const FAtlasDriveHandover& Ho : R.Handovers) { DrawLine(Px(Ho.TimeS), Gy, Px(Ho.TimeS), Gy + Graph, Pink * FLinearColor(1, 1, 1, 0.6f), 1.f); }
+	const int32 Jump = FMath::Max(1, FMath::FloorToInt(R.Samples.Num() / Gw));
+	const FAtlasDriveSample* Before = nullptr;
+	for (int32 i = 0; i < R.Samples.Num(); i += Jump)
+	{
+		const FAtlasDriveSample* C = R.Samples[i].bTunnel || R.Samples[i].Cell == INDEX_NONE ? nullptr : &R.Samples[i];
+		if (C && Before) { DrawLine(Px(Before->TimeS), Py(Before->RsrpDbm), Px(C->TimeS), Py(C->RsrpDbm), Accent, 2.f); }
+		Before = C;
+	}
+	DrawLine(Px(D->TimeS), Gy, Px(D->TimeS), Gy + Graph, FLinearColor::White, 2.f);
+	TWeakObjectPtr<AAtlasDriveTest> WeakD(D);
+	Buttons.Add({FBox2D(FVector2D(Gx, Gy), FVector2D(Gx + Gw, Gy + Graph)), TEXT("graph"), [Weak, WeakD, Gx, Gw, End]()
+	{
+		FVector2D M;
+		if (Weak.IsValid() && WeakD.IsValid() && Weak->GetMouse(M)) { WeakD->SetTime(static_cast<float>((M.X - Gx) / Gw * End)); }
+	}});
+	Y = Gy + Graph + 5.f;
+	const FString Rsrp = R.bAnyService ? FString::Printf(TEXT("Mean RSRP %.1f dBm   lowest %.1f dBm   "), R.MeanRsrpDbm, R.MinRsrpDbm) : FString();
+	Text(FString::Printf(TEXT("Length %.1f km   %s-105 dBm or more: %.0f %%"), D->GetLengthM() / 1000, *Rsrp, R.GoodShare * 100));
+	Text((R.bAnyService ? FString::Printf(TEXT("Mean SINR %.1f dB   "), R.MeanSinrDb) : FString()) + FString::Printf(TEXT("Handovers %d (%d ping-pong)   Cells %d"), R.Handovers.Num(), R.PingPongs, R.Cells)
+		+ (R.NoServiceShare > 0 ? FString::Printf(TEXT("   No service %.0f %%"), R.NoServiceShare * 100) : FString()));
+	Text(D->GetRoute()->IsAgainstOneWay() ? TEXT("One-way streets ignored: no other way") : TEXT(""));
+
+	float Cx = X + Pad;
+	const bool bPlay = D->bPlaying;
+	Cx += DrawButton(Cx, Y, bPlay ? TEXT("Pause") : D->TimeS >= End ? TEXT("Replay") : D->TimeS > 0 ? TEXT("Continue") : TEXT("Start"), true, [Weak, bPlay]() { if (Weak.IsValid()) { Weak->PlayDrive(!bPlay); } }) + 14.f;
+	for (const float V : {1.f, 5.f, 20.f, 60.f}) { Cx += DrawButton(Cx, Y, FString::Printf(TEXT("x%.0f"), V), D->Speed == V, [WeakD, V]() { if (WeakD.IsValid()) { WeakD->Speed = V; } }) + 4.f; }
+	Cx += 10.f;
+	const bool bFollow = D->bFollow;
+	Cx += DrawButton(Cx, Y, TEXT("Follow the car"), bFollow, [Weak, bFollow]() { if (Weak.IsValid()) { Weak->FollowDrive(!bFollow); } }) + 4.f;
+	Cx += DrawButton(Cx, Y, TEXT("Save CSV"), false, [WeakD]() { if (WeakD.IsValid()) { WeakD->SaveCsv(); } }) + 4.f;
+	DrawButton(Cx, Y, TEXT("New route"), false, [WeakD]() { if (WeakD.IsValid()) { WeakD->ClearRoute(); } });
 }
 
 // Levels of the selected cell at the point clicked.
@@ -659,6 +777,7 @@ void AAtlasHUD::DrawHUD()
 	// Site labels
 	const bool bAntenna = PC && PC->IsAntennaView();
 	if (PC && Pack && !bAntenna) { DrawBeam(*PC, *Pack); }
+	if (PC) { DrawDriveMarks(*PC); }
 	if (bShowSiteLabels && PC && Pack)
 	{
 		UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
@@ -678,13 +797,17 @@ void AAtlasHUD::DrawHUD()
 
 	// Help and attribution
 	TArray<FString> Help = {TEXT("Left drag: move   Right drag: rotate   Wheel: zoom   Click a site or an antenna: select   Home: overview")};
-	if (Pack && Pack->HasCoverage()) { Help.Add(FString(TEXT("C: next coverage layer   ")) + (Pack->GetModels().Num() > 1 ? TEXT("M: next propagation model   ") : TEXT("")) + TEXT("B: show or hide buildings")); }
-	if (Pack && Pack->GetSites().Num() > 0) { Help.Add(bAntenna ? TEXT("V: leave the view   N: next cell   Click the ground or a building: predicted RSRP") : PC && PC->GetSelectedCell() ? TEXT("V: view from the antenna   N: next cell   Click the ground or a building: predicted RSRP") : TEXT("Click the map: the site that covers the place shines   Click an empty place: the light stops")); }
+	if (Pack && Pack->HasCoverage()) { Help.Add(FString(TEXT("C: next coverage layer   ")) + (Pack->GetModels().Num() > 1 ? TEXT("M: next propagation model   ") : TEXT("")) + (Pack->HasRoads() ? TEXT("R: roads   ") : TEXT("")) + TEXT("B: show or hide buildings")); }
+	if (PC && PC->IsDriveOpen()) { Help.Add(TEXT("Click the map: start, arrival, more stops   Space: start or pause   T: close the drive test")); }
+	else if (Pack && Pack->GetSites().Num() > 0) { Help.Add(bAntenna ? TEXT("V: leave the view   N: next cell   Click the ground or a building: predicted RSRP") : PC && PC->GetSelectedCell() ? TEXT("V: view from the antenna   N: next cell   Click the ground or a building: predicted RSRP") : TEXT("Click the map: the site that covers the place shines   Click an empty place: the light stops")); }
 	if (Pack && !Pack->GetAttribution().IsEmpty()) { Help.Add(Pack->GetAttribution()); }
 	DrawPanel(-12, 12, Help, FLinearColor(0.02f, 0.05f, 0.1f, 0.55f));
-	if (PC && Pack && Pack->IsLoaded()) { DrawPicker(*PC, *Pack); }
+	const bool bDrive = PC && PC->IsDriveOpen();
+	PickerBottom = 0.f;
+	if (PC && Pack && Pack->IsLoaded() && !bDrive) { DrawPicker(*PC, *Pack); }
+	if (PC && Pack && Pack->IsLoaded() && !bAntenna) { DrawDrivePanel(*PC, *Pack); }
 	if (bAntenna) { DrawLobe(*PC); }
-	if (PC && Pack && Pack->IsLoaded()) { DrawAntennaBar(*PC, *Pack); }
+	if (PC && Pack && Pack->IsLoaded() && !bDrive) { DrawAntennaBar(*PC, *Pack); }
 	const int32 Panels = Cards.Num();
 	if (PC) { DrawPoint(*PC); }
 	PointCard = Cards.Num() > Panels ? Cards.Pop() : FBox2D(ForceInit);   // moves with the place

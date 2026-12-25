@@ -5,6 +5,7 @@
 #include <string>
 
 #include "atlasscape/coverage.h"
+#include "atlasscape/drive.h"
 #include "atlasscape/image.h"
 
 using namespace atlasscape;
@@ -310,12 +311,99 @@ static void testCoverage() {
     CHECK(sig[1] == 'P' && sig[2] == 'N' && sig[3] == 'G');
 }
 
+static void testDrive() {
+    // A square of 1 km: bottom and right at 50 km/h, left and top at 30 km/h; a road apart; a one-way short cut.
+    RoadNetwork net;
+    const auto road = [&](std::vector<int32_t> xy, double kmh, int oneWay = 0) {
+        RoadNetwork::Road r;
+        r.xy = std::move(xy);
+        r.kmh = kmh;
+        r.oneWay = oneWay;
+        net.add(r);
+    };
+    road({0, 0, 5000, 0, 10000, 0}, 50);
+    road({10000, 0, 10000, 10000}, 50);
+    road({0, 0, 0, 10000}, 30);
+    road({0, 10000, 10000, 10000}, 30);
+    road({20000, 0, 21000, 0}, 50);
+    Route r;
+    std::string error;
+    CHECK(net.route({{0, -20}, {1010, 1000}}, r, error));
+    CHECK_NEAR(r.lengthM(), 2000, 1e-6);
+    CHECK_NEAR(r.durationS(), 2000 * 3.6 / 50, 1e-6);
+    CHECK_NEAR(r.at(36).x, 500, 1e-6);
+    CHECK_NEAR(r.at(36).headingDeg, 90, 1e-6);
+    CHECK_NEAR(r.at(108).y, 500, 1e-6);
+    CHECK_NEAR(r.at(108).headingDeg, 0, 1e-6);
+    CHECK_NEAR(r.at(1e6).y, 1000, 1e-6);
+    CHECK(net.route({{200, 0}, {700, 0}}, r, error) && std::fabs(r.lengthM() - 500) < 1e-6);
+    CHECK(net.route({{700, 0}, {200, 0}, {700, 0}}, r, error) && std::fabs(r.lengthM() - 1000) < 1e-6);
+    CHECK(!net.route({{500, 500}, {0, 0}}, r, error) && error == "No road near this place");
+    CHECK(!net.route({{100, 0}, {100, 0}}, r, error) && error == "Choose two different places");
+    CHECK(!net.route({{2050, 0}, {0, 0}}, r, error));  // not linked to the rest
+    road({0, 0, 10000, 10000}, 50, 1);                // the diagonal, one way
+    CHECK(net.route({{0, 0}, {1000, 1000}}, r, error) && std::fabs(r.lengthM() - std::sqrt(2e6)) < 1e-6);
+    CHECK(net.route({{1000, 1000}, {0, 0}}, r, error) && std::fabs(r.lengthM() - 2000) < 1e-6 && !r.againstOneWay);
+    road({0, 0, 0, -5000}, 50, 1);                    // a one-way dead end: no legal way back
+    CHECK(net.route({{0, -400}, {500, 0}}, r, error) && r.againstOneWay);
+
+    // Two cells along a straight road: 0 falls, 1 rises, equal at 1000 m, 1 dB every 25 m of difference.
+    RoadNetwork line;
+    RoadNetwork::Road way;
+    way.xy = {0, 0, 20000, 0};
+    way.kmh = 36;  // 10 m/s
+    line.add(way);
+    CHECK(line.route({{0, 0}, {2000, 0}}, r, error));
+    const auto rsrp = [](int cell, double x) { return -90 + (cell ? 1 : -1) * (x - 1000) / 50; };
+    const auto best = [&](double x, double) {
+        DriveLevels b;
+        b.cell = x > 1000;
+        b.rsrpDbm = rsrp(b.cell, x);
+        b.sinrDb = 10;
+        return b;
+    };
+    const auto level = [&](int cell, double x, double, double& v) {
+        v = rsrp(cell, x);
+        return true;
+    };
+    DriveResult d = simulateDrive(r, best, level);
+    CHECK(d.samples.size() == 201);
+    CHECK(d.handovers.size() == 1 && d.handovers[0].from == 0 && d.handovers[0].to == 1);
+    CHECK_NEAR(d.handovers[0].timeS, 107.5 + 0.4, 0.21);  // 3 dB better at 1075 m, then the time to trigger
+    CHECK_NEAR(d.samples[105].rsrpDbm, -91, 1e-6);        // still on the first cell after the crossing
+    CHECK(d.samples[105].cell == 0 && d.samples[109].cell == 1);
+    CHECK_NEAR(d.samples[50].sinrDb, 10, 1e-6);
+    {   // before the handover the best cell is one more interferer
+        const double b = std::pow(10, -8.9), o = std::pow(10, -9.1);
+        CHECK_NEAR(d.samples[105].sinrDb, 10 * std::log10(o / (b / 10 + 0.5 * (b - o))), 1e-6);
+    }
+    CHECK_NEAR(d.goodShare, 1, 1e-9);
+    CHECK(d.cells == 2 && d.pingPongs == 0 && d.noServiceShare == 0);
+    // A gap in the service: the phone attaches again, this is not a handover.
+    d = simulateDrive(r, [&](double x, double y) { return x > 400 && x < 600 ? DriveLevels() : best(x, y); }, level);
+    CHECK(d.handovers.size() == 1);
+    CHECK_NEAR(d.noServiceShare, 0.1, 0.01);
+    // Short island of a third cell: there and back in less than 5 s.
+    const auto island = [&](double x, double y) {
+        DriveLevels b = best(x, y);
+        if (x > 500 && x < 520) { b.cell = 2; b.rsrpDbm = -60; }
+        return b;
+    };
+    d = simulateDrive(r, island, [&](int cell, double x, double y, double& v) { return cell != 2 && level(cell, x, y, v); });
+    CHECK(d.handovers.size() == 3 && d.pingPongs == 1 && d.handovers[1].pingPong);
+    // Tunnel: no figures, the cell is kept.
+    for (RoutePoint& p : r.points) p.tunnel = true;
+    d = simulateDrive(r, best, level);
+    CHECK(d.samples[10].tunnel && d.handovers.empty() && !d.anyService && d.noServiceShare == 0);
+}
+
 int main() {
     testUtm();
     testPropagation();
     testAntenna();
     testRasterIo();
     testCoverage();
+    testDrive();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

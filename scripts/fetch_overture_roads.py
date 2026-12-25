@@ -7,7 +7,8 @@ Licence: ODbL 1.0 (attribution: (c) OpenStreetMap contributors, Overture Maps Fo
     python fetch_overture_roads.py --bbox 36.72 2.99 36.81 3.11 --out ../Data/osm/alger_roads.geojson
 
 Properties written: overture_id, subtype (road / rail / water), class (motorway, primary,
-residential, ...), subclass, name, is_bridge, is_tunnel.
+residential, ...), subclass, name, is_bridge, is_tunnel, bridges and
+tunnels (parts of the line, as fractions of its length), oneway (1 = along the line, -1 = against it).
 Needs: pyarrow, shapely.
 """
 import argparse
@@ -32,6 +33,21 @@ def flag(flags, name):
     return False
 
 
+def spans(flags, name):
+    """Parts of the line with this flag, as fractions of its length: [[0.2, 0.35], ...]."""
+    return [list(f.get("between") or (0, 1)) for f in flags or [] if name in (f.get("values") or [])]
+
+
+def oneway(rules):
+    """1 or -1 when vehicles may only drive along / against the line, else 0."""
+    for x in rules or []:
+        when = x.get("when") or {}
+        if x.get("access_type") == "denied" and not x.get("between") and not when.get("mode") and not when.get("during"):
+            if when.get("heading") in ("forward", "backward"):
+                return 1 if when["heading"] == "backward" else -1
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bbox", nargs=4, type=float, required=True, metavar=("LAT_MIN", "LON_MIN", "LAT_MAX", "LON_MAX"))
@@ -50,10 +66,18 @@ def main():
     # Intersects the bbox (roads cross the edges; the tile builder clips them).
     flt = ((pc.field("bbox", "xmax") >= lon0) & (pc.field("bbox", "xmin") <= lon1) &
            (pc.field("bbox", "ymax") >= lat0) & (pc.field("bbox", "ymin") <= lat1))
-    cols = [c for c in ("id", "geometry", "subtype", "class", "subclass", "names", "road_flags", "rail_flags")
+    cols = [c for c in ("id", "geometry", "subtype", "class", "subclass", "names", "road_flags", "rail_flags", "access_restrictions")
             if c in names]
     t = time.time()
-    tb = dset.to_table(columns=cols, filter=flt)
+    for attempt in range(4):
+        try:
+            tb = dset.to_table(columns=cols, filter=flt)
+            break
+        except OSError as e:   # the network sometimes drops one of the many small reads
+            if attempt == 3:
+                raise
+            print(f"  network error, trying again: {str(e)[-90:]}", flush=True)
+            time.sleep(5)
     print(f"  {tb.num_rows} segments read in {time.time() - t:.0f} s", flush=True)
 
     data = {c: tb.column(c).to_pylist() for c in cols}
@@ -71,7 +95,9 @@ def main():
         props = {"overture_id": data["id"][i], "subtype": subtype, "class": cls,
                  "subclass": data.get("subclass", [None] * tb.num_rows)[i],
                  "name": (nm or {}).get("primary"),
-                 "is_bridge": flag(flags, "is_bridge"), "is_tunnel": flag(flags, "is_tunnel")}
+                 "is_bridge": flag(flags, "is_bridge"), "is_tunnel": flag(flags, "is_tunnel"),
+                 "bridges": spans(flags, "is_bridge"), "tunnels": spans(flags, "is_tunnel"),
+                 "oneway": oneway(data.get("access_restrictions", [None] * tb.num_rows)[i])}
         feats.append({"type": "Feature", "properties": props, "geometry": mapping(geom)})
         key = f"{subtype}/{cls}"
         by_class[key] = by_class.get(key, 0) + 1

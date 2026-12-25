@@ -32,7 +32,7 @@ pip install -r scripts/requirements.txt
 python scripts/build_area.py areas/biskra.json
 ```
 
-The command downloads the terrain, land cover and buildings, builds the 3D map,
+The command downloads the terrain, land cover, buildings and roads, builds the 3D map,
 computes the coverage and drapes it on the map. The download only happens the first
 time, and that is the only moment when internet access is needed.
 

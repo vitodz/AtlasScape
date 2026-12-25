@@ -1,6 +1,8 @@
 // AtlasScape - map controls
 #include "AtlasPlayerController.h"
 
+#include "AtlasDriveTest.h"
+
 #include "AtlasBuildingTile.h"
 #include "AtlasLandmark.h"
 #include "AtlasHUD.h"
@@ -245,8 +247,62 @@ void AAtlasPlayerController::ClearPoint()
 	PointServer.Reset();
 }
 
+bool AAtlasPlayerController::IsDriveOpen() const { return IsValid(Drive); }
+
+void AAtlasPlayerController::SetDriveOpen(bool bOpen)
+{
+	if (bOpen == IsDriveOpen()) { return; }
+	if (!bOpen) { Drive->Destroy(); Drive = nullptr; return; }
+	if (!GetTilePack() || !TilePack->GetRoads() || !TilePack->HasCoverage()) { return; }
+	if (IsAntennaView()) { SetAntennaView(false); }
+	SelectSite(nullptr);
+	ClearPoint();
+	TilePack->StopShine();
+	Drive = GetWorld()->SpawnActor<AAtlasDriveTest>();
+	if (Drive) { Drive->Init(TilePack); }
+}
+
+void AAtlasPlayerController::FlyToCar()
+{
+	AAtlasMapPawn* P = MapPawn();
+	if (!P || !Drive || !Drive->HasResult()) { return; }
+	P->FlyTo(Drive->PlaceAt(Drive->TimeS), 42000.0, static_cast<float>(Drive->GetRoute()->At(Drive->TimeS).HeadingDeg) - 90.f, -35.f, 1.5f);
+}
+
+void AAtlasPlayerController::ShowRoute()
+{
+	AAtlasMapPawn* P = MapPawn();
+	if (!P || !Drive) { return; }
+	const FBox Box(Drive->GetSamplePlaces());
+	if (Box.IsValid) { P->FlyTo(Box.GetCenter(), FMath::Clamp(Box.GetSize().Size2D() * 1.35, 60000.0, P->MaxDistance), P->Yaw, -60.f, 1.5f); }
+}
+
+void AAtlasPlayerController::PlayDrive(bool bOn)
+{
+	if (!Drive) { return; }
+	Drive->SetPlaying(bOn);
+	if (Drive->bPlaying && Drive->bFollow) { FlyToCar(); }
+}
+
+void AAtlasPlayerController::FollowDrive(bool bOn)
+{
+	if (!Drive) { return; }
+	Drive->bFollow = bOn;
+	if (bOn && Drive->bPlaying) { FlyToCar(); }
+}
+
 void AAtlasPlayerController::ClickMap(FVector2D Screen)
 {
+	if (Drive)
+	{
+		FVector Eye, Way, Ground;
+		if (MapPawn() && !MapPawn()->IsFlying() && DeprojectScreenPositionToWorld(Screen.X, Screen.Y, Eye, Way) && TilePack->RaycastTerrain(Eye, Way, Ground))
+		{
+			const bool bFirst = !Drive->HasRoute();
+			if (Drive->AddStop(Ground) && bFirst && Drive->HasRoute()) { ShowRoute(); }
+		}
+		return;
+	}
 	if (IsAntennaView()) { ReadLevelAt(Screen); return; }
 	FVector Origin, Dir;
 	if (!DeprojectScreenPositionToWorld(Screen.X, Screen.Y, Origin, Dir)) { return; }
@@ -487,7 +543,7 @@ void AAtlasPlayerController::PlayerTick(float DeltaTime)
 	{
 		if (FVector2D::Distance(Mouse, PressMouse) > 4.f) { bDragged = true; }
 		if (bDragged && bAntenna) { TurnAntennaView(-Delta.X * DegPerPixel, -Delta.Y * DegPerPixel); }
-		else if (bDragged) { P->StopFlying(); P->Pan(-Delta.X * PanPerPixel, Delta.Y * PanPerPixel); }
+		else if (bDragged) { P->StopFlying(); P->Pan(-Delta.X * PanPerPixel, Delta.Y * PanPerPixel); if (Drive) { Drive->bFollow = false; } }
 	}
 	if (WasInputKeyJustReleased(EKeys::LeftMouseButton) && !bDragged && !bOnButton) { ClickMap(Mouse); }
 	if (IsInputKeyDown(EKeys::RightMouseButton) && !Delta.IsNearlyZero())
@@ -511,12 +567,15 @@ void AAtlasPlayerController::PlayerTick(float DeltaTime)
 	}
 
 	// Keyboard
-	if (WasInputKeyJustPressed(EKeys::V)) { SetAntennaView(!P->bAntennaView); }
-	if (WasInputKeyJustPressed(EKeys::N)) { NextSector(); }
+	if (WasInputKeyJustPressed(EKeys::T)) { SetDriveOpen(!IsDriveOpen()); }
+	if (Drive && WasInputKeyJustPressed(EKeys::SpaceBar)) { PlayDrive(!Drive->bPlaying); }
+	if (!Drive && WasInputKeyJustPressed(EKeys::V)) { SetAntennaView(!P->bAntennaView); }
+	if (!Drive && WasInputKeyJustPressed(EKeys::N)) { NextSector(); }
 	auto Move = [this, P, DeltaTime, PanPerPixel](float Right, float Forward)
 	{
 		if (P->bAntennaView) { TurnAntennaView(Right * 25.f * DeltaTime / P->EyeZoom, -Forward * 15.f * DeltaTime / P->EyeZoom); return; }
 		P->StopFlying();
+		if (Drive) { Drive->bFollow = false; }
 		P->Pan(Right * PanPerPixel * 600.f * DeltaTime, Forward * PanPerPixel * 600.f * DeltaTime);
 	};
 	if (IsInputKeyDown(EKeys::W) || IsInputKeyDown(EKeys::Up)) { Move(0, 1); }
@@ -528,12 +587,18 @@ void AAtlasPlayerController::PlayerTick(float DeltaTime)
 	if (WasInputKeyJustPressed(EKeys::Home)) { GoHome(); }
 	if (Pack && WasInputKeyJustPressed(EKeys::C)) { Pack->CycleCoverageLayer(); }
 	if (Pack && WasInputKeyJustPressed(EKeys::M)) { Pack->NextModel(); }
+	if (Pack && WasInputKeyJustPressed(EKeys::R)) { Pack->SetRoadsVisible(!Pack->AreRoadsVisible()); }
 	if (Pack && WasInputKeyJustPressed(EKeys::B))
 	{
 		Pack->SetBuildingsVisible(!Pack->AreBuildingsVisible());
 		if (!Pack->AreBuildingsVisible()) { SelectBuilding(nullptr, INDEX_NONE); }
 	}
 
+	if (Drive)
+	{
+		Drive->Step(DeltaTime, P->IsFlying(), P->GetActorLocation());
+		if (Drive->bPlaying && Drive->bFollow && !P->IsFlying()) { P->Target = Drive->GetActorLocation(); P->UpdateCamera(); }
+	}
 	// Keep the orbit target on the ground.
 	if (P->IsFlying()) { P->AdvanceFlight(DeltaTime); }
 	else if (Pack && !P->bAntennaView)
@@ -593,7 +658,7 @@ void AAtlasPlayerController::UpdateHover()
 	HoverCoverage = Pack->CoverageTextAt(Hit);
 	bHoverValid = true;
 	const bool bBusy = !P || P->IsFlying() || IsInputKeyDown(EKeys::LeftMouseButton) || IsInputKeyDown(EKeys::RightMouseButton);
-	if (bOnArrow || bBusy || !Pack->GetActiveCoverage() || (Hud && Hud->IsOnPanel(Mouse, FVector2D::ZeroVector))) { return; }
+	if (Drive || bOnArrow || bBusy || !Pack->GetActiveCoverage() || (Hud && Hud->IsOnPanel(Mouse, FVector2D::ZeroVector))) { return; }
 	AAtlasSite* Server = nullptr;
 	bHoverLabel = Pack->ServerAt(Hit, HoverServer, HoverColor, Server);
 	HoverSite = Server;

@@ -2,6 +2,7 @@
 //   Left drag: pan | Right drag: rotate | Wheel: zoom | Click a site or a panel: select
 //   V: view from the antenna on / off | N: next cell
 //   W/A/S/D or arrows: pan | Q/E: rotate | Home: overview | C: next coverage layer | B: buildings on / off
+//   R: roads on / off | T: simulated drive test | Space: start or pause it
 #pragma once
 
 #include "CoreMinimal.h"
@@ -13,6 +14,7 @@ class AAtlasSite;
 class AAtlasMapPawn;
 class AAtlasBuildingTile;
 class AAtlasLandmark;
+class AAtlasDriveTest;
 
 UCLASS()
 class ATLASSCAPERUNTIME_API AAtlasPlayerController : public APlayerController
@@ -107,6 +109,13 @@ public:
 	// Back to the values of the files.
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void ResetCellAntenna();
 
+	// Simulated drive test: while it is open, clicks on the map choose the route.
+	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") TObjectPtr<AAtlasDriveTest> Drive;
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void SetDriveOpen(bool bOpen);
+	UFUNCTION(BlueprintPure, Category = "AtlasScape") bool IsDriveOpen() const;
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void PlayDrive(bool bOn);
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void FollowDrive(bool bOn);
+
 	virtual void BeginPlay() override;
 	virtual void PlayerTick(float DeltaTime) override;
 
@@ -118,6 +127,8 @@ private:
 	int32 SeenCoverageVersion = 0;
 	bool bPointWaiting = false;   // the level of the cell was not ready
 	void UpdatePoint();
+	void FlyToCar();
+	void ShowRoute();
 	void ShinePoint();
 	FVector HoverPlace = FVector::ZeroVector;
 	FVector2D TestMouse = FVector2D(-1, -1);

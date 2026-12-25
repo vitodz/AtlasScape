@@ -152,6 +152,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") bool HasUnsavedAntennas() const;
 	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") FString GetSaveError() const { return SaveError; }
 	bool HasCoverage() const { return Coverage.Layers.Num() > 0; }
+	const FAtlasCoverageLayer* FindCoverageLayer(const FString& Id) const { return Coverage.Find(Id); }
+	// Roads that a car can use, or nullptr. Positions of the map: metres east and north of its origin.
+	class FAtlasRoadNetwork* GetRoads() const { return Network.Get(); }
+	FVector2D WorldToMap(const FVector& World) const;
+	// On the road, or on the deck of a bridge if it is higher (altitude in metres).
+	FVector MapToWorld(const FVector2D& Map, double DeckM) const;
 
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void SetBuildingsVisible(bool bVisible);
 	UFUNCTION(BlueprintPure, Category = "AtlasScape") bool AreBuildingsVisible() const { return bBuildingsVisible; }
@@ -200,6 +206,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AtlasScape") TArray<AAtlasSite*> GetSites() const;
 	UFUNCTION(BlueprintPure, Category = "AtlasScape") TArray<AAtlasGroundTile*> GetGroundTiles() const;
 	UFUNCTION(BlueprintPure, Category = "AtlasScape") TArray<AAtlasRoadLayer*> GetRoadLayers() const;
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void SetRoadsVisible(bool bVisible);
+	UFUNCTION(BlueprintPure, Category = "AtlasScape") bool AreRoadsVisible() const { return bRoadsVisible; }
+	UFUNCTION(BlueprintPure, Category = "AtlasScape") bool HasRoads() const { return RoadLayers.Num() > 0; }
 	UFUNCTION(BlueprintPure, Category = "AtlasScape") TArray<AAtlasBuildingTile*> GetBuildingTiles() const;
 	UFUNCTION(BlueprintPure, Category = "AtlasScape") FVector GetPackCenterWorld() const;
 	// Largest side of the map, in metres.
@@ -233,7 +242,7 @@ private:
 		int32 GridN = 0;            // vertices per side
 		TArray<float> HeightsM;     // GridN x GridN, row 0 = south
 	};
-	struct FPendingFile { FString RelPath; int32 TileIndex = -1; bool bTerrain = true; FString RoadLayer; int32 LandmarkIndex = -1; };
+	struct FPendingFile { FString RelPath; int32 TileIndex = -1; bool bTerrain = true; FString RoadLayer; int32 LandmarkIndex = -1; bool bRoadLines = false; };
 	TArray<struct FAtlasLandmarkInfo> LandmarkInfos;
 	void OnLandmarks(const TArray<uint8>& Bytes);
 	struct FRoadLayerInfo { FString Name; float WidthM = 0.f; FLinearColor Color = FLinearColor::White; };
@@ -307,6 +316,13 @@ private:
 	void OnComputed(const FAtlasRadioResult& Result, const FAtlasRadioResult& Base, const FString& UsedModel, bool bChanged);
 	static bool ServedAreaIn(const FAtlasCoverage& In, const FString& SectorName, float& AreaKm2, float& MeanRsrpDbm);
 	bool bBuildingsVisible = true;
+	bool bRoadsVisible = true;
+	TSharedPtr<class FAtlasRoadNetwork> Network;
+	// roads.json (build_roads.py): lines laid on the triangles of the terrain.
+	void OnRoads(const TArray<uint8>& Bytes);
+	int32 TileAtLocal(double E, double N) const;
+	bool MeshHeightAtLocal(double E, double N, double& OutAlt) const;
+	void TerrainCuts(const FVector2D& A, const FVector2D& B, TArray<double>& Out) const;
 	void OnTileFile(const FPendingFile& File, const TArray<uint8>& Bytes);
 	void OnSites(const TArray<uint8>& Bytes);
 	void OnCells(const TArray<uint8>& Bytes);

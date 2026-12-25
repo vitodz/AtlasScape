@@ -1,6 +1,7 @@
 // AtlasScape - tile pack loader
 #include "AtlasTilePack.h"
 
+#include "AtlasDrive.h"
 #include "AtlasGeo.h"
 #include "AtlasGlb.h"
 #include "AtlasRadioSession.h"
@@ -132,6 +133,7 @@ void AAtlasTilePack::ClearLoaded()
 	GroundTiles.Reset();
 	for (AAtlasRoadLayer* Layer : RoadLayers) { if (IsValid(Layer)) { Layer->Destroy(); } }
 	RoadLayers.Reset();
+	Network.Reset();
 	for (AAtlasBuildingTile* B : BuildingTiles) { if (IsValid(B)) { B->Destroy(); } }
 	BuildingTiles.Reset();
 	for (AAtlasLandmark* L : Landmarks) { if (IsValid(L)) { L->Destroy(); } }
@@ -380,6 +382,16 @@ void AAtlasTilePack::OnGeoref(const TArray<uint8>& Bytes)
 				if (const FString* Rel = Tiles[i].RoadFiles.Find(Info.Name)) { Queue.Add({*Rel, i, false, Info.Name}); }
 			}
 		}
+	}
+	FString RoadsFile;
+	if (bLoadRoads && J->TryGetStringField(TEXT("roads_file"), RoadsFile))
+	{
+		// After the terrain: the roads need its heights.
+		FPendingFile File;
+		File.RelPath = RoadsFile;
+		File.bTerrain = false;
+		File.bRoadLines = true;
+		Queue.Add(File);
 	}
 	FString LandmarksFile;
 	if (bLoadLandmarks && J->TryGetStringField(TEXT("landmarks"), LandmarksFile))
@@ -1213,7 +1225,8 @@ bool AAtlasTilePack::LoadNextFile()
 		Queue.RemoveAt(0);
 		ReadFileAsync(File.RelPath, [this, File](bool bOk, const TArray<uint8>& Bytes)
 		{
-			if (bOk) { OnTileFile(File, Bytes); }
+			if (bOk && File.bRoadLines) { OnRoads(Bytes); }
+			else if (bOk) { OnTileFile(File, Bytes); }
 			++DoneFiles;
 			Status = FString::Printf(TEXT("Loading %d / %d"), DoneFiles, TotalFiles);
 		});
@@ -1408,7 +1421,218 @@ AAtlasRoadLayer* AAtlasTilePack::FindOrSpawnRoadLayer(const FString& Name)
 	Layer->SetFolderPath(TEXT("AtlasScape/Roads"));
 #endif
 	RoadLayers.Add(Layer);
+	Layer->SetLayerVisible(bRoadsVisible);
 	return Layer;
+}
+
+void AAtlasTilePack::SetRoadsVisible(bool bVisible)
+{
+	bRoadsVisible = bVisible;
+	for (AAtlasRoadLayer* Layer : RoadLayers) { if (IsValid(Layer)) { Layer->SetLayerVisible(bVisible); } }
+}
+
+FVector2D AAtlasTilePack::WorldToMap(const FVector& World) const
+{
+	FVector2D P;
+	WorldToLocalM(World, P.X, P.Y);
+	return P;
+}
+
+FVector AAtlasTilePack::MapToWorld(const FVector2D& Map, double DeckM) const
+{
+	double H = 0;
+	if (!MeshHeightAtLocal(Map.X, Map.Y, H)) { H = FMath::Max(DeckM, 0.0); }
+	return GetActorTransform().TransformPosition(FVector(Map.X, -Map.Y, FMath::Max(H, DeckM) + 1.5) * 100.0);
+}
+
+int32 AAtlasTilePack::TileAtLocal(double E, double N) const
+{
+	const int32* Index = TileLookup.Find(FIntPoint(FMath::FloorToInt((E - PackMinE) / TileSizeM), FMath::FloorToInt((N - PackMinN) / TileSizeM)));
+	return Index && Tiles[*Index].HeightsM.Num() > 0 ? *Index : INDEX_NONE;
+}
+
+bool AAtlasTilePack::MeshHeightAtLocal(double E, double N, double& OutAlt) const
+{
+	// Height of the terrain triangle drawn at this place (HeightAtLocal is smoother, but not on the mesh).
+	int32 Index = TileAtLocal(E, N);
+	if (Index == INDEX_NONE) { Index = TileAtLocal(E - 0.2, N - 0.2); }
+	if (Index == INDEX_NONE) { Index = TileAtLocal(E + 0.2, N + 0.2); }
+	if (Index == INDEX_NONE) { return false; }
+	const FTile& T = Tiles[Index];
+	const double Fx = FMath::Clamp((E - T.MinE) / TerrainStepM, 0.0, T.GridN - 1.001);
+	const double Fy = FMath::Clamp((N - T.MinN) / TerrainStepM, 0.0, T.GridN - 1.001);
+	const int32 I = static_cast<int32>(Fx), J = static_cast<int32>(Fy);
+	const double U = Fx - I, V = Fy - J;
+	const float* H = T.HeightsM.GetData() + J * T.GridN + I;
+	const double A = H[0], B = H[1], C = H[T.GridN], D = H[T.GridN + 1];
+	OutAlt = U + V <= 1.0 ? A + (B - A) * U + (C - A) * V : D + (C - D) * (1.0 - U) + (B - D) * (1.0 - V);
+	return true;
+}
+
+void AAtlasTilePack::TerrainCuts(const FVector2D& A, const FVector2D& B, TArray<double>& Out) const
+{
+	// Where a segment crosses the edges of the terrain triangles, as fractions of its length.
+	Out.Reset();
+	auto Cross = [&Out](double U0, double U1, double From, double To)
+	{
+		const double D = U1 - U0;
+		if (FMath::Abs(D) < 1e-9) { return; }
+		for (int64 K = FMath::CeilToInt64(FMath::Min(U0, U1)); K <= FMath::Max(U0, U1); ++K)
+		{
+			const double T = (K - U0) / D;
+			if (T > From + 1e-6 && T < To - 1e-6) { Out.Add(T); }
+		}
+	};
+	Cross((A.X - PackMinE) / TileSizeM, (B.X - PackMinE) / TileSizeM, 0, 1);
+	Cross((A.Y - PackMinN) / TileSizeM, (B.Y - PackMinN) / TileSizeM, 0, 1);
+	TArray<double> Parts = Out;
+	Parts.Add(0);
+	Parts.Add(1);
+	Parts.Sort();
+	for (int32 i = 1; i < Parts.Num(); ++i)
+	{
+		const FVector2D Mid = FMath::Lerp(A, B, (Parts[i - 1] + Parts[i]) / 2);
+		const int32 Index = TileAtLocal(Mid.X, Mid.Y);
+		if (Index == INDEX_NONE) { continue; }
+		const FVector2D Min(Tiles[Index].MinE, Tiles[Index].MinN);
+		const FVector2D P0 = (A - Min) / TerrainStepM, P1 = (B - Min) / TerrainStepM;
+		Cross(P0.X, P1.X, Parts[i - 1], Parts[i]);
+		Cross(P0.Y, P1.Y, Parts[i - 1], Parts[i]);
+		Cross(P0.X + P0.Y, P1.X + P1.Y, Parts[i - 1], Parts[i]);
+	}
+	Out.Sort();
+}
+
+void AAtlasTilePack::OnRoads(const TArray<uint8>& Bytes)
+{
+	const double Start = FPlatformTime::Seconds();
+	TSharedPtr<FJsonObject> J;
+	const TArray<TSharedPtr<FJsonValue>>* Classes = nullptr;
+	const TArray<TSharedPtr<FJsonValue>>* Roads = nullptr;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(BytesToString(Bytes)), J) || !J.IsValid() ||
+		!J->TryGetArrayField(TEXT("classes"), Classes) || !J->TryGetArrayField(TEXT("roads"), Roads))
+	{
+		UE_LOG(LogAtlasScape, Warning, TEXT("invalid roads.json"));
+		return;
+	}
+	TArray<FRoadLayerInfo> Infos;
+	TArray<double> Speeds;   // of a car, 0 = no cars
+	Network = MakeShared<FAtlasRoadNetwork>();
+	for (const TSharedPtr<FJsonValue>& V : *Classes)
+	{
+		const TSharedPtr<FJsonObject> C = V->AsObject();
+		FRoadLayerInfo Info;
+		Info.Name = C->GetStringField(TEXT("name"));
+		Info.WidthM = static_cast<float>(C->GetNumberField(TEXT("width_m")));
+		Info.Color = FLinearColor(FColor::FromHex(C->GetStringField(TEXT("color"))));
+		Infos.Add(Info);
+		double Kmh = 0;
+		C->TryGetNumberField(TEXT("kmh"), Kmh);
+		Speeds.Add(Kmh);
+		RoadLayerInfos.Add(Info);
+	}
+
+	TMap<TPair<int32, int32>, FAtlasMeshData> Parts;   // (class, tile) -> ribbons
+	struct FPoint { FVector2D At, Side; double Along; };
+	TArray<FVector2D> Line, Sides;
+	TArray<FVector> Dirs;   // direction, length
+	TArray<FPoint> Points;
+	TArray<double> Cuts;
+	TArray<int32> Raw;
+	int32 Drawn = 0;
+	for (const TSharedPtr<FJsonValue>& V : *Roads)
+	{
+		const TSharedPtr<FJsonObject> R = V->AsObject();
+		const int32 Class = static_cast<int32>(R->GetNumberField(TEXT("c")));
+		const TArray<TSharedPtr<FJsonValue>>& P = R->GetArrayField(TEXT("p"));
+		if (!Infos.IsValidIndex(Class) || P.Num() < 4) { continue; }
+		const bool bTunnel = R->HasField(TEXT("t"));
+		const double Half = Infos[Class].WidthM / 2.0;
+		Line.Reset(); Dirs.Reset(); Sides.Reset(); Points.Reset(); Raw.Reset();
+		double X = 0, Y = 0;
+		for (int32 i = 0; i + 1 < P.Num(); i += 2)
+		{
+			X += P[i]->AsNumber();
+			Y += P[i + 1]->AsNumber();
+			Line.Add(FVector2D(X / 10, Y / 10));
+			Raw.Append({FMath::RoundToInt32(X), FMath::RoundToInt32(Y)});
+		}
+		if (Speeds[Class] > 0)
+		{
+			double Z0 = 0, Z1 = 0;
+			const bool bBridge = R->HasField(TEXT("b")) && MeshHeightAtLocal(Line[0].X, Line[0].Y, Z0) && MeshHeightAtLocal(Line.Last().X, Line.Last().Y, Z1);
+			int32 OneWay = 0;
+			R->TryGetNumberField(TEXT("o"), OneWay);
+			Network->Add(Raw, Speeds[Class], OneWay, bTunnel, bBridge, Z0, Z1);
+		}
+		if (bTunnel) { continue; }
+		const int32 End = Line.Num() - 1;
+		for (int32 i = 0; i < End; ++i)
+		{
+			const FVector2D D = Line[i + 1] - Line[i];
+			const double L = FMath::Max(D.Size(), 1e-6);
+			Dirs.Add(FVector(D.X / L, D.Y / L, L));
+		}
+		// Direction across the road, longer in the bends.
+		for (int32 i = 0; i <= End; ++i)
+		{
+			const FVector& A = Dirs[FMath::Max(i - 1, 0)];
+			const FVector& B = Dirs[FMath::Min(i, End - 1)];
+			const FVector2D S(-(A.Y + B.Y), A.X + B.X);
+			const double L = S.Size();
+			Sides.Add(L < 1e-6 ? FVector2D(-B.Y, B.X) * Half : S * (Half / FMath::Max(L / 2, 0.5) / L));
+		}
+		// The ends go a little further, to close the junctions.
+		const FVector2D First = Line[0], Last = Line[End];
+		Line[0] -= FVector2D(Dirs[0].X, Dirs[0].Y) * Half * 0.8;
+		Line[End] += FVector2D(Dirs[End - 1].X, Dirs[End - 1].Y) * Half * 0.8;
+		double Along = 0;
+		Points.Add({Line[0], Sides[0], 0});
+		for (int32 i = 0; i < End; ++i)
+		{
+			const FVector2D Across = FVector2D(-Dirs[i].Y, Dirs[i].X) * Half;
+			const double L = FVector2D::Distance(Line[i], Line[i + 1]);
+			TerrainCuts(Line[i], Line[i + 1], Cuts);
+			for (const double T : Cuts) { Points.Add({FMath::Lerp(Line[i], Line[i + 1], T), Across, Along + L * T}); }
+			Along += L;
+			Points.Add({Line[i + 1], Sides[i + 1], Along});
+		}
+		double H0 = 0, H1 = 0;
+		const bool bDeck = R->HasField(TEXT("b")) && MeshHeightAtLocal(First.X, First.Y, H0) && MeshHeightAtLocal(Last.X, Last.Y, H1);
+		const double Lift = 0.9 + 0.2 * Class;
+		const FVector2D Middle = Points[Points.Num() / 2].At;
+		FAtlasMeshData& M = Parts.FindOrAdd({Class, TileAtLocal(Middle.X, Middle.Y)});
+		bool bBefore = false;
+		for (const FPoint& Pt : Points)
+		{
+			double Centre;
+			if (!MeshHeightAtLocal(Pt.At.X, Pt.At.Y, Centre)) { bBefore = false; continue; }
+			const double Deck = bDeck ? FMath::Lerp(H0, H1, Pt.Along / Along) : -1e9;
+			const int32 K = M.Positions.Num();
+			for (const double S : {1.0, -1.0})
+			{
+				const FVector2D Q = Pt.At + Pt.Side * S;
+				double H = Centre;
+				MeshHeightAtLocal(Q.X, Q.Y, H);
+				M.Positions.Add(FVector(Q.X, -Q.Y, FMath::Max(H, Deck) + Lift) * 100.0);
+				M.Normals.Add(FVector::UpVector);
+				M.UVs.Add(FVector2D::ZeroVector);
+			}
+			if (bBefore) { M.Indices.Append({K - 2, K - 1, K, K - 1, K + 1, K}); }
+			bBefore = true;
+		}
+		++Drawn;
+	}
+	UMaterialInterface* Material = ResolveMaterial(BuildingMaterial, TEXT("/Game/AtlasScape/M_AtlasBuilding.M_AtlasBuilding"));
+	int32 Vertices = 0;
+	for (const auto& Part : Parts)
+	{
+		if (Part.Value.Indices.Num() == 0) { continue; }
+		Vertices += Part.Value.Positions.Num();
+		if (AAtlasRoadLayer* Layer = FindOrSpawnRoadLayer(Infos[Part.Key.Key].Name)) { Layer->AddTileMesh(Part.Value, Material); }
+	}
+	if (Network->IsEmpty()) { Network.Reset(); }
+	UE_LOG(LogAtlasScape, Log, TEXT("Roads: %d drawn, %d vertices, %.2f s"), Drawn, Vertices, FPlatformTime::Seconds() - Start);
 }
 
 void AAtlasTilePack::ApplyLandmarkCategories()

@@ -84,6 +84,21 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sky);outline-of
 #arrow[hidden]{display:none}
 #arrow svg{width:20px;height:20px;flex:none}
 .lbl.srv{outline:3px solid #fff;box-shadow:0 0 0 5px var(--acc)}
+#drive{left:50%;bottom:12px;transform:translateX(-50%);width:min(640px,calc(100% - 520px));z-index:4;font-size:13px}
+#drive h2{font:600 15px/1.2 Outfit,Inter,sans-serif;margin:0 32px 4px 0}
+#drive p{margin:0}
+#drive .x{position:absolute;right:6px;top:4px;width:36px;min-height:36px;margin:0;background:none;color:var(--ink);font-size:20px}
+#dNow{font-variant-numeric:tabular-nums;min-height:38px}
+#dNow b{font-size:15px}
+#dGraph{display:block;width:100%;height:84px;margin:4px 0;cursor:pointer;touch-action:none}
+#dGraph text{font:10px Inter,sans-serif;fill:var(--ink);opacity:.75}
+#dSum{display:flex;flex-wrap:wrap;gap:2px 14px}
+#drive .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+#drive .row button{width:auto;margin:0;min-height:34px;padding:0 12px}
+#drive .row select{width:auto;min-height:34px}
+#drive .row label{min-height:34px}
+#drive .plain{background:none;color:var(--ink);border:1px solid var(--line)}
+body.drive #hud,body.drive #info,body.drive #pick select,body.drive #povGo,body.drive #pick label{display:none!important}
 body.pov #hud,body.pov #layers,body.pov #info,body.pov .lbl:not(.srv){display:none!important}
 #attr{position:absolute;right:12px;bottom:4px;font-size:11px;opacity:.75;z-index:1;text-align:end;max-width:60%}
 #load{position:absolute;inset:0;display:grid;place-items:center;z-index:4;background:var(--bg)}
@@ -116,7 +131,9 @@ body.lay #layers{display:block}
 #hud{left:8px;right:8px;bottom:8px;min-width:0;max-width:460px;padding:6px 10px;font-size:13px}
 #hud dl{grid-template-columns:auto 1fr auto 1fr;gap:1px 8px}
 #hud .utm,#attr{display:none}#attr2{display:block}
-body.lay #hud,body.lay #info,body.sel #hud{display:none!important}
+body.lay #hud,body.lay #info,body.sel #hud,body.lay #drive{display:none!important}
+#pick #driveGo{grid-column:1/-1}body.drive #pick #driveGo{grid-column:auto}
+#drive{bottom:8px;width:calc(100% - 16px);padding:8px 10px}#dGraph{height:64px}#drive .row button{padding:0 9px}
 #pov .bar{bottom:8px;width:calc(100% - 16px);max-width:460px;padding:8px;gap:6px 10px}
 #pov .bar label{flex:1 1 100%}#pov .bar input{flex:1;width:auto}#pov .bar button{flex:1}
 }
@@ -132,6 +149,7 @@ body.lay #hud,body.lay #info,body.sel #hud{display:none!important}
   <label for="pSite">Site</label><label for="pCell">Cell</label>
   <select id="pSite"></select><select id="pCell" disabled></select>
   <button id="povGo" disabled>View from the antenna</button>
+  <button id="driveGo" hidden aria-pressed="false">Drive test</button>
   <button id="layBtn" aria-expanded="false" aria-controls="layers">Layers</button>
 </section>
 <section id="layers" class="card">
@@ -152,6 +170,7 @@ body.lay #hud,body.lay #info,body.sel #hud{display:none!important}
     </div>
   </div>
   <label><input type="checkbox" id="lyB" checked> Buildings (grey boxes)</label>
+  <label id="lyRL" style="display:none"><input type="checkbox" id="lyR" checked> Roads</label>
   <label><input type="checkbox" id="lyS" checked> Radio sites</label>
   <label><input type="checkbox" id="lyL" checked> Site names</label>
   <label><input type="checkbox" id="lyF" checked> Fly over between sites</label>
@@ -178,11 +197,20 @@ body.lay #hud,body.lay #info,body.sel #hud{display:none!important}
   <label>Tilt <input type="range" id="povTi" min="-60" max="85" step="0.5"><b id="povT"></b></label>
   <button id="povC">Recentre</button><button id="povX">Leave the view</button>
   <p class="note hint">Click the ground or a building: predicted RSRP</p></div></div>
+<section id="drive" class="card" aria-label="Simulated drive test" hidden><button class="x" id="dX" aria-label="Close the drive test">×</button>
+  <h2>Simulated drive test</h2><p id="dMsg" aria-live="polite"></p>
+  <div id="dRes" hidden><p id="dNow"></p>
+    <svg id="dGraph" viewBox="0 0 600 84" preserveAspectRatio="none" role="img" aria-label="Predicted RSRP along the route"></svg>
+    <p id="dSum"></p></div>
+  <div class="row" id="dRow" hidden><button id="dPlay">Start</button>
+    <label>Speed <select id="dSpeed"><option value="1">×1</option><option value="5">×5</option><option value="20" selected>×20</option><option value="60">×60</option></select></label>
+    <label><input type="checkbox" id="dFollow" checked> Follow the car</label>
+    <button id="dCsv" class="plain">Save CSV</button><button id="dClear" class="plain">New route</button></div></section>
 <section id="tour" class="card" aria-label="Demo" hidden><button class="x" id="tourX" aria-label="Close the demo">×</button>
   <p class="note" id="tourN" style="margin:0"></p><h2 id="tourT" tabindex="-1"></h2><p id="tourB" aria-live="polite"></p>
   <div class="row"><button id="tourP" class="plain"></button><button id="tourF"></button></div></section>
 <div id="dot" hidden></div><div id="who" hidden></div><button id="arrow" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1 18 18 10 14 2 18Z" fill="currentColor"/></svg><span></span></button><div id="pt" class="card" role="status" hidden></div>
-<div id="attr">Terrain: Copernicus DEM GLO-30 · Land cover: ESA WorldCover 2021 (CC-BY 4.0) · Buildings: © OpenStreetMap contributors, Overture Maps Foundation (ODbL)</div>
+<div id="attr">Terrain: Copernicus DEM GLO-30 · Land cover: ESA WorldCover 2021 (CC-BY 4.0) · Buildings, roads: © OpenStreetMap contributors, Overture Maps Foundation (ODbL)</div>
 <div id="load"><div><b>Loading the 3D map…</b><div id="bar"><i></i></div><p class="note" id="loadT">Preparing</p></div></div>
 
 <script type="module">
@@ -221,8 +249,8 @@ const ctl=new MapControls(cam,renderer.domElement);
 ctl.maxPolarAngle=Math.PI*0.47;ctl.minDistance=40;ctl.maxDistance=20000;ctl.enableDamping=true;ctl.screenSpacePanning=false;
 addEventListener('resize',()=>{cam.aspect=view.clientWidth/view.clientHeight;cam.updateProjectionMatrix();if(geo)reach();renderer.setSize(view.clientWidth,view.clientHeight);});
 
-const terrain=new THREE.Group(), buildings=new THREE.Group(), sites=new THREE.Group();
-scene.add(terrain,buildings,sites);
+const terrain=new THREE.Group(), buildings=new THREE.Group(), roads=new THREE.Group(), sites=new THREE.Group();
+scene.add(terrain,buildings,roads,sites);
 let geo, clu=null, assetUrl=null;
 
 // ---------- loading with real progress
@@ -254,6 +282,73 @@ function siteMesh(s){
     g.add(arm);
   }
   g.userData=s; return g;
+}
+
+// ---------- roads (roads.json, scripts/build_roads.py), laid on the triangles of the terrain
+const grids=new Map();   // tile -> heights, row 0 = south
+function keepGrid(t,pos){
+  const n=Math.round(Math.sqrt(pos.count)), h=new Float32Array(pos.count);
+  for(let i=0;i<h.length;i++) h[i]=pos.getY(i);
+  grids.set(Math.round(t.min_e/geo.tile_size_m*2)+','+Math.round(t.min_n/geo.tile_size_m*2),{e:t.min_e,n:t.min_n,size:n,h});
+}
+function gridAt(e,n){ // the first tile sets the alignment of the others
+  const S=geo.tile_size_m, o=geo.tiles[0], x=o.min_e+S*Math.floor((e-o.min_e)/S), y=o.min_n+S*Math.floor((n-o.min_n)/S);
+  return grids.get(Math.round(x/S*2)+','+Math.round(y/S*2));
+}
+function meshHeight(e,n){ // height of the terrain triangle at this place, or null outside the map
+  const g=gridAt(e,n)||gridAt(e-0.2,n-0.2)||gridAt(e+0.2,n+0.2); if(!g) return null;
+  const s=geo.terrain_step_m, last=g.size-1.001, x=Math.min(Math.max((e-g.e)/s,0),last), y=Math.min(Math.max((n-g.n)/s,0),last);
+  const i=Math.floor(x), j=Math.floor(y), u=x-i, v=y-j, k=j*g.size+i, h=g.h, b=h[k+1], c=h[k+g.size];
+  return u+v<=1?h[k]+(b-h[k])*u+(c-h[k])*v:h[k+g.size+1]+(c-h[k+g.size+1])*(1-u)+(b-h[k+g.size+1])*(1-v);
+}
+function cuts(a,b){ // where a segment crosses the edges of the terrain triangles: fractions of its length
+  const S=geo.tile_size_m, s=geo.terrain_step_m, o=geo.tiles[0], out=[];
+  const cross=(u0,u1,from,to)=>{ const d=u1-u0; if(Math.abs(d)<1e-9) return; for(let k=Math.ceil(Math.min(u0,u1));k<=Math.max(u0,u1);k++){ const t=(k-u0)/d; if(t>from+1e-6&&t<to-1e-6) out.push(t); } };
+  cross((a[0]-o.min_e)/S,(b[0]-o.min_e)/S,0,1); cross((a[1]-o.min_n)/S,(b[1]-o.min_n)/S,0,1);
+  const parts=[0,...out.slice().sort((x,y)=>x-y),1];
+  for(let i=1;i<parts.length;i++){
+    const m=(parts[i-1]+parts[i])/2, g=gridAt(a[0]+(b[0]-a[0])*m,a[1]+(b[1]-a[1])*m); if(!g) continue;
+    const x0=(a[0]-g.e)/s, x1=(b[0]-g.e)/s, y0=(a[1]-g.n)/s, y1=(b[1]-g.n)/s;
+    cross(x0,x1,parts[i-1],parts[i]); cross(y0,y1,parts[i-1],parts[i]); cross(x0+y0,x1+y1,parts[i-1],parts[i]);
+  }
+  return out.sort((x,y)=>x-y);
+}
+function drawRoads(data){
+  if(cov&&data.classes.some(c=>c.kmh)){ net=new RoadNetwork(); $('driveGo').hidden=false; }
+  const parts=data.classes.map(()=>({pos:[],idx:[]}));
+  for(const r of data.roads){
+    const w=data.classes[r.c].width_m/2, kmh=data.classes[r.c].kmh, line=[]; let x=0,y=0;
+    for(let i=0;i<r.p.length;i+=2){ x+=r.p[i]; y+=r.p[i+1]; line.push([x/10,y/10]); }
+    if(net&&kmh) net.add(line,kmh,r.o||0,!!r.t,!!r.b,r.b?meshHeight(...line[0])??0:0,r.b?meshHeight(...line[line.length-1])??0:0);
+    if(r.t) continue;   // tunnel
+    // Points with the direction across the road, longer in the bends
+    const dir=line.slice(1).map((p,i)=>{ const dx=p[0]-line[i][0], dy=p[1]-line[i][1], l=Math.hypot(dx,dy); return [dx/l,dy/l,l]; });
+    const side=line.map((p,i)=>{ const a=dir[Math.max(i-1,0)], b=dir[Math.min(i,dir.length-1)]; let sx=-(a[1]+b[1]), sy=a[0]+b[0]; const l=Math.hypot(sx,sy);
+      if(l<1e-6) return [-b[1]*w,b[0]*w]; const k=w/Math.max(l/2,0.5)/l; return [sx*k,sy*k]; });
+    // The ends go a little further, to close the junctions
+    const e=line.length-1, first=line[0].slice(), last=line[e].slice(), more=w*0.8;
+    line[0]=[first[0]-dir[0][0]*more,first[1]-dir[0][1]*more]; line[e]=[last[0]+dir[e-1][0]*more,last[1]+dir[e-1][1]*more];
+    const pts=[]; let at=0;
+    for(let i=0;i<e;i++){
+      const a=line[i], b=line[i+1], sa=side[i], sb=side[i+1], n=[-dir[i][1]*w,dir[i][0]*w], len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+      if(!i) pts.push([a[0],a[1],sa[0],sa[1],0]);
+      for(const t of cuts(a,b)) pts.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,n[0],n[1],at+len*t]);
+      at+=len; pts.push([b[0],b[1],sb[0],sb[1],at]);
+    }
+    const {pos,idx}=parts[r.c], lift=0.4+0.15*r.c, h0=meshHeight(...first), h1=meshHeight(...last); let before=false;
+    for(const [px,py,sx,sy,d] of pts){
+      const c=meshHeight(px,py); if(c===null){ before=false; continue; }
+      const deck=r.b&&h0!==null&&h1!==null?h0+(h1-h0)*d/at:-1e9, k=pos.length/3;
+      for(const s of [1,-1]){ const qx=px+sx*s, qy=py+sy*s; pos.push(qx,Math.max(meshHeight(qx,qy)??c,deck)+lift,-qy); }
+      if(before) idx.push(k-2,k-1,k,k-1,k+1,k);
+      before=true;
+    }
+  }
+  parts.forEach(({pos,idx},c)=>{ if(!idx.length) return;
+    const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); g.setIndex(idx);
+    const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:data.classes[c].color,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4-2*c}));
+    m.name=data.classes[c].name; m.renderOrder=c-10; roads.add(m); });
+  $('lyRL').style.display='';
 }
 
 // ---------- radio coverage, draped on the terrain and the buildings
@@ -328,6 +423,7 @@ async function setModel(id){
   hoverOff(); if(point){ point.srv=serverAt(point.at); showPoint(); }
   if(selected){ const top=$('info').scrollTop; renderInfo(); $('info').scrollTop=top; }
   if(shine.on) shineAgain();
+  driveMeasure();
 }
 // ---------- the area served by a site or a cell shines; the rest of the map does not change
 const shine={key:'',on:false,t:0,last:0,args:[]};
@@ -374,7 +470,7 @@ async function start(){
   const url=f=>hosted[f]||('pack/'+f);
   const zone=geo.projection.zone, e0=geo.projection.origin_easting, n0=geo.projection.origin_northing;
   const files=[]; for(const t of geo.tiles){ files.push(['t',t.terrain]); if(t.buildings) files.push(['b',t.buildings]); }
-  total=files.length+(geo.clutter?1:0)+1; // coverage layers are added when their index is read
+  total=files.length+(geo.clutter?1:0)+(geo.roads_file?1:0)+1; // coverage layers are added when their index is read
   // sites
   let csv='';
   try{ const r=await fetch(url('sites.csv')); if(r.ok) csv=await r.text(); }catch(e){}
@@ -399,10 +495,12 @@ async function start(){
   // terrain first (needed to set the sites on the ground), then buildings, 4 at a time
   const queue=files.slice().sort((a,b)=>a[0]===b[0]?0:a[0]==='t'?-1:1);
   async function worker(){ while(queue.length){ const [k,f]=queue.shift(); const s=await parse(await fetchBuf(url(f)));
+    if(k==='t') s.traverse(o=>{ if(o.isMesh) keepGrid(geo.tiles.find(t=>t.terrain===f),o.geometry.attributes.position); });
     s.traverse(o=>{ if(o.isMesh){ o.material.roughness=1; o.material.metalness=0; if(k==='b'){o.material.color.set(0xd7d9de);} drape(o.material); }});
     if(k==='b') s.userData.index=geo.tiles.find(t=>t.buildings===f).building_index;
     (k==='t'?terrain:buildings).add(s); } }
   await Promise.all([worker(),worker(),worker(),worker()]);
+  if(geo.roads_file) try{ drawRoads(JSON.parse(new TextDecoder().decode(await fetchBuf(url(geo.roads_file))))); }catch(e){ console.warn('Roads ignored:',e); }
 
   // sites from CSV, placed on the terrain
   const rows=csv.split(/\r?\n/).filter(l=>l&&!l.startsWith('#')).map(l=>l.split(/[;,]/).map(x=>x.trim()));
@@ -477,6 +575,7 @@ let downAt=[0,0];
 renderer.domElement.addEventListener('pointerdown',e=>{ downAt=[e.clientX,e.clientY]; });
 renderer.domElement.addEventListener('click',e=>{
   if(Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>5) return;   // end of a drag
+  if(drive.on) return driveClick(e);
   if(pov){ if(!fly) probe(e); return; }
   const r=renderer.domElement.getBoundingClientRect();
   ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1); ray.setFromCamera(ndc,cam);
@@ -694,7 +793,7 @@ const km=d=>d<1000?d.toFixed(0)+' m':(d/1000).toFixed(1)+' km';
 const away=(m,p)=>Math.hypot(p.x-m.userData.x,p.z-m.userData.z);
 function hoverOff(){ over=null; $('who').hidden=true; }
 function hover(e){
-  hoverOff(); if(e.pointerType==='touch'||e.buttons||!covLayer) return;
+  hoverOff(); if(drive.on||e.pointerType==='touch'||e.buttons||!covLayer) return;
   const r=renderer.domElement.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top;
   ndc.set(x/r.width*2-1,1-y/r.height*2); ray.setFromCamera(ndc,cam);
   const hit=ray.intersectObjects(buildings.visible?[terrain,buildings]:[terrain],true)[0]; if(!hit) return;
@@ -800,7 +899,7 @@ function placePoint(){
     if(!tops(site,cam).some(u=>{ const X=(u.x+1)/2*view.clientWidth, Y=(1-u.y)/2*view.clientHeight; return u.z<1&&X>l-60&&X<l+w+60&&Y>t-10&&Y<t+h+36; })){ left=l; top=t; break; } }
   b.style.left=left+'px'; b.style.top=top+'px';
 }
-addEventListener('keydown',e=>{ if(e.key!=='Escape') return; if(!$('tour').hidden) endTour(); else if(pov) exitPov(); else{ clearPoint(); shineOff(); } });
+addEventListener('keydown',e=>{ if(e.key!=='Escape') return; if(!$('tour').hidden) endTour(); else if(drive.on) driveClose(); else if(pov) exitPov(); else{ clearPoint(); shineOff(); } });
 renderer.domElement.addEventListener('wheel',e=>{ if(pov&&!fly) pov.zoom=Math.max(1,Math.min(8,pov.zoom*(e.deltaY<0?1.15:1/1.15))); },{passive:true});
 $('povAz').addEventListener('input',e=>{ pov.az=+e.target.value; });
 $('povTi').addEventListener('input',e=>{ pov.tilt=+e.target.value; });
@@ -815,13 +914,190 @@ setInterval(async()=>{ if(info&&await loadInfo()) renderInfo(); },30000);
 function closeInfo(){ $('info').style.display='none'; document.body.classList.remove('sel'); selected=null; cell=null; clearPoint(); shineOff(); highlight(); syncPick(); }
 $('infoX').addEventListener('click',closeInfo);
 $('lyB').addEventListener('change',e=>buildings.visible=e.target.checked);
+$('lyR').addEventListener('change',e=>roads.visible=e.target.checked);
 $('lyS').addEventListener('change',e=>sites.visible=e.target.checked);
 $('lyL').addEventListener('change',()=>{});
 $('scale').addEventListener('input',applyScale);
-$('cov').addEventListener('change',e=>showCoverage(e.target.value));
+$('cov').addEventListener('change',e=>{ showCoverage(e.target.value); drivePaint(); });
 $('mod').addEventListener('change',e=>setModel(e.target.value));
 $('covO').addEventListener('input',()=>showCoverage($('cov').value));
 $('home').addEventListener('click',()=>{ closeLayers(); home(); });
+
+// ---------- simulated drive test: a route on the roads, then what a phone would report along it
+// Same calculation as Core/src/drive.cpp, on the coverage maps.
+class RoadNetwork{
+  constructor(){ this.ids=new Map(); this.x=[]; this.y=[]; this.at=[]; this.edges=[]; this.fastest=30; this.main=null; }
+  node(x,y){ const k=Math.round(x*10)+','+Math.round(y*10); let n=this.ids.get(k); if(n===undefined){ n=this.x.length; this.ids.set(k,n); this.x.push(x); this.y.push(y); this.at.push([]); } return n; }
+  add(line,kmh,way,tunnel,bridge,z0,z1){
+    const along=[0]; for(let i=1;i<line.length;i++) along.push(along[i-1]+Math.hypot(line[i][0]-line[i-1][0],line[i][1]-line[i-1][1]));
+    const total=along[along.length-1], z=d=>z0+(z1-z0)*d/total;
+    for(let i=1;i<line.length;i++){ const a=this.node(...line[i-1]), b=this.node(...line[i]); if(a===b) continue;
+      this.at[a].push(this.edges.length); this.at[b].push(this.edges.length);
+      this.edges.push({a,b,length:along[i]-along[i-1],kmh,way,tunnel,bridge,z0:z(along[i-1]),z1:z(along[i])}); }
+    this.fastest=Math.max(this.fastest,kmh); this.main=null;
+  }
+  prepare(){ // small pieces without a link to the rest are not used
+    if(this.main) return; const part=new Int32Array(this.x.length).fill(-1); let best=-1, most=-1;
+    for(let s=0;s<part.length;s++){ if(part[s]>=0) continue; const todo=[s]; part[s]=s; let length=0;
+      while(todo.length){ const n=todo.pop(); for(const k of this.at[n]){ const e=this.edges[k], o=e.a===n?e.b:e.a; length+=e.length/2; if(part[o]<0){ part[o]=s; todo.push(o); } } }
+      if(length>most){ most=length; best=s; } }
+    this.main=this.edges.map(e=>part[e.a]===best);
+  }
+  snap(x,y){ let near=300**2, s=null;
+    this.edges.forEach((e,k)=>{ if(!this.main[k]) return; const ax=this.x[e.a], ay=this.y[e.a], dx=this.x[e.b]-ax, dy=this.y[e.b]-ay;
+      const t=Math.min(1,Math.max(0,((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy))), d=(ax+dx*t-x)**2+(ay+dy*t-y)**2; if(d<near){ near=d; s={edge:k,t}; } });
+    return s; }
+  place(s){ const e=this.edges[s.edge]; return [this.x[e.a]+(this.x[e.b]-this.x[e.a])*s.t,this.y[e.a]+(this.y[e.b]-this.y[e.a])*s.t]; }
+  move(out,edge,t0,t1){ const e=this.edges[edge], p=t=>this.place({edge,t}); if(!out.length) out.push({x:p(t0)[0],y:p(t0)[1],t:0,d:0,kmh:0});
+    const m=e.length*Math.abs(t1-t0), o=out[out.length-1]; if(m<1e-6) return; const [x,y]=p(t1), z=t=>e.z0+(e.z1-e.z0)*t;
+    out.push({x,y,t:o.t+m*3.6/e.kmh,d:o.d+m,kmh:e.kmh,tunnel:e.tunnel,bridge:e.bridge,z0:z(t0),z1:z(t1)}); }
+  leg(from,to,against,out){ // A* on the driving time
+    const E=this.edges, s=E[from.edge], g=E[to.edge], ok=(e,forward)=>against||!e.way||(e.way>0)===forward, sec=(m,k)=>m*3.6/k;
+    if(from.edge===to.edge&&(from.t===to.t||ok(s,to.t>from.t))){ this.move(out,from.edge,from.t,to.t); return true; }
+    const [gx,gy]=this.place(to), left=n=>sec(Math.hypot(this.x[n]-gx,this.y[n]-gy),this.fastest);
+    const cost=new Float64Array(this.x.length).fill(Infinity), by=new Int32Array(this.x.length).fill(-1), heap=[];
+    const push=(c,n)=>{ let i=heap.push([c,n])-1; while(i){ const p=(i-1)>>1; if(heap[p][0]<=heap[i][0]) break; [heap[p],heap[i]]=[heap[i],heap[p]]; i=p; } };
+    const pop=()=>{ const top=heap[0], last=heap.pop(); if(heap.length){ heap[0]=last; let i=0; for(;;){ let c=2*i+1; if(c>=heap.length) break; if(c+1<heap.length&&heap[c+1][0]<heap[c][0]) c++; if(heap[i][0]<=heap[c][0]) break; [heap[c],heap[i]]=[heap[i],heap[c]]; i=c; } } return top; };
+    const reach=(n,c,k)=>{ if(c<cost[n]){ cost[n]=c; by[n]=k; push(c+left(n),n); } };
+    if(ok(s,true)) reach(s.b,sec(s.length*(1-from.t),s.kmh),-2);
+    if(ok(s,false)) reach(s.a,sec(s.length*from.t,s.kmh),-2);
+    let best=Infinity, last=-1;
+    while(heap.length){ const [c,n]=pop(); if(c>=best) break; if(c>cost[n]+left(n)+1e-9) continue;
+      const a=cost[n]+sec(g.length*to.t,g.kmh), b=cost[n]+sec(g.length*(1-to.t),g.kmh);
+      if(n===g.a&&ok(g,true)&&a<best){ best=a; last=n; } if(n===g.b&&ok(g,false)&&b<best){ best=b; last=n; }
+      for(const k of this.at[n]){ const e=E[k], f=e.a===n; if(ok(e,f)) reach(f?e.b:e.a,cost[n]+sec(e.length,e.kmh),k); } }
+    if(last<0) return false;
+    const way=[]; let n=last; while(by[n]>=0){ way.push(by[n]); const e=E[by[n]]; n=e.a===n?e.b:e.a; }
+    this.move(out,from.edge,from.t,n===s.b?1:0);
+    for(const k of way.reverse()){ const f=E[k].a===n; this.move(out,k,f?0:1,f?1:0); n=f?E[k].b:E[k].a; }
+    this.move(out,to.edge,n===g.a?0:1,to.t); return true;
+  }
+  route(stops){ // [[x,y]...] -> {points, against} or {error}
+    this.prepare(); const at=stops.map(s=>this.snap(...s)), points=[]; let against=false;
+    if(at.some(s=>!s)) return {error:'No road near this place'};
+    for(let i=1;i<at.length;i++) if(!this.leg(at[i-1],at[i],false,points)){ if(!this.leg(at[i-1],at[i],true,points)) return {error:'No way between these places'}; against=true; }
+    return points.length<2?{error:'Choose two different places'}:{points,against};
+  }
+}
+let net=null;
+function placeAt(points,t){ let a=1, b=points.length-1; while(a<b){ const m=(a+b)>>1; if(points[m].t>t) b=m; else a=m+1; }
+  const q=points[a], p=points[a-1], k=q.t>p.t?Math.min(1,Math.max(0,(t-p.t)/(q.t-p.t))):0;
+  return {x:p.x+(q.x-p.x)*k,y:p.y+(q.y-p.y)*k,z:q.z0+(q.z1-q.z0)*k,d:p.d+(q.d-p.d)*k,kmh:q.kmh,tunnel:q.tunnel,bridge:q.bridge,az:Math.atan2(q.x-p.x,q.y-p.y)/D2R}; }
+function bestAt(x,y){ // best cell and the next one on the maps: codes, levels
+  const L=id=>cov.layers.find(l=>l.id===id), c=(l)=>l?codeAt(l,x,-y):0, r=L('rsrp'), rc=c(r), b=c(L('best_server')); if(rc<1||b<1) return null;
+  const q=L('sinr'), qc=c(q), h=L('handover'), hc=c(h), o=cov.second?codeAt({codes:cov.second},x,-y):0;
+  return {cell:b,rsrp:covValue(r,rc),sinr:qc>0?covValue(q,qc):0,next:o>0?o:0,nextRsrp:o>0&&hc>0&&hc!==h.alone?covValue(r,rc)-Math.max(0,covValue(h,hc)):null};
+}
+function simulateDrive(points){ // a measurement every 0.2 s; handover: 3 dB better during 320 ms
+  const samples=[], handovers=[], end=points[points.length-1].t, used=new Set(); let serving=0, wanted=0, since=0, served=0, measured=0, good=0, sr=0, sq=0, low=null, pingPongs=0;
+  for(let i=0;;i++){ const t=Math.min(end,i*0.2), p=placeAt(points,t), s={t,cell:0,rsrp:null,sinr:null,tunnel:!!p.tunnel,p};
+    if(p.tunnel) wanted=0;
+    else{ const b=bestAt(p.x,p.y); let own=b?.rsrp;
+      if(!b) serving=wanted=0;
+      else if(!serving) serving=b.cell;
+      else if(b.cell!==serving){
+        own=b.nextRsrp;   // the serving cell, or at most the level of the second one: the maps keep the two best
+        if(own!==null&&b.rsrp-own<3) wanted=0; else if(own!==null&&wanted!==b.cell){ wanted=b.cell; since=t; }
+        else if(own===null||t-since>=0.32-1e-9){   // not received any more: at once
+           const l=handovers[handovers.length-1], back=!!l&&l.from===b.cell&&l.to===serving&&t-l.t<5; pingPongs+=back; handovers.push({t,from:serving,to:b.cell,back,p}); serving=b.cell; wanted=0; own=b.rsrp; }
+      }else wanted=0;
+      s.cell=serving;
+      if(serving){ const mb=10**(b.rsrp/10), mo=10**(own/10); s.rsrp=own; s.sinr=10*Math.log10(mo/(mb/10**(b.sinr/10)+0.5*Math.max(0,mb-mo))); } }
+    if(i%5===0||t>=end){ samples.push(s); if(!s.tunnel){ measured++; if(s.cell){ used.add(s.cell); served++; sr+=s.rsrp; sq+=s.sinr; good+=s.rsrp>=-105; low=low===null?s.rsrp:Math.min(low,s.rsrp); } } }
+    if(t>=end) break; }
+  return {samples,handovers,pingPongs,cells:used.size,mean:served?sr/served:null,low,sinr:served?sq/served:null,good:measured?good/measured:0,none:measured?1-served/measured:0};
+}
+const drive={on:false,stops:[],points:null,res:null,t:0,play:false,last:0,shown:-1};
+const cellName=k=>cov.layers.find(l=>l.sectors)?.sectors[k-1]?.name||'—';
+const clock=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+const trace=new THREE.Group(), car=new THREE.Group(); scene.add(trace,car); car.visible=false;
+{ const box=(w,h,l,y,z,c)=>{ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,l),new THREE.MeshStandardMaterial({color:c})); m.position.set(0,y,z); m.material.transparent=true; m.renderOrder=9; car.add(m); };
+  // Drawn after the marks of the route
+  box(1.9,.8,4.6,.75,0,0xff7a1a); box(1.7,.7,2.4,1.5,.25,0xffffff); for(const z of [-1.4,1.4]) box(2,.6,.7,.35,z,0x18202b); }
+const link=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(6,3)),new THREE.LineBasicMaterial({depthTest:false,transparent:true})); link.frustumCulled=false; link.renderOrder=8; link.visible=false; scene.add(link);
+const disc=(()=>{ const c=new OffscreenCanvas(64,64), x=c.getContext('2d'); x.fillStyle='#fff'; x.beginPath(); x.arc(32,32,30,0,7); x.fill(); const t=new THREE.CanvasTexture(c); return t; })();
+const roadHeight=p=>(p.bridge?Math.max(p.z??p.z1,meshHeight(p.x,p.y)??-1e9):meshHeight(p.x,p.y)??0)+1;
+function dots(places,colors,size,order){ // round marks of the same size on the screen, seen through the buildings
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(places.flatMap(p=>[p.x,roadHeight(p),-p.y]),3)); if(Array.isArray(colors)) g.setAttribute('color',new THREE.Float32BufferAttribute(colors.flat(),3));
+  const m=new THREE.Points(g,new THREE.PointsMaterial({size:size*renderer.getPixelRatio(),sizeAttenuation:false,map:disc,transparent:true,alphaTest:.4,depthTest:false,fog:false,...(Array.isArray(colors)?{vertexColors:true}:{color:colors})}));
+  m.renderOrder=order; m.frustumCulled=false; trace.add(m); return m; }
+function driveColor(s){ // colour of the layer shown: level, quality or cell
+  if(!s.cell) return s.tunnel?[150,150,150]:[70,70,70];
+  const l=covLayer?.id==='best_server'||covLayer?.id==='sinr'?covLayer:cov.layers.find(x=>x.id==='rsrp');
+  return l.sectors?l.sectors[s.cell-1].color:l.legend.find(e=>(l.id==='sinr'?s.sinr:s.rsrp)>=e.min).color; }
+function emptyTrace(){ for(const m of [...trace.children]){ m.geometry.dispose(); m.material.dispose(); trace.remove(m); } }
+function drivePaint(){
+  emptyTrace(); if(!drive.on) return; const r=drive.res;
+  if(r){
+    const P=r.samples.map(s=>s.p), c=new THREE.Color(), col=r.samples.map(s=>{ const k=driveColor(s); c.setRGB(k[0]/255,k[1]/255,k[2]/255,THREE.SRGBColorSpace); return [c.r,c.g,c.b]; });
+    drive.ahead=[dots(P,0x10223a,8,5),dots(P,0xffffff,5,6)]; drive.done=[dots(P,0x10223a,12,5.5),dots(P,col,9,6.5)];
+    drive.ho=r.handovers.length?[dots(r.handovers.map(h=>h.p),0xffffff,20,7),dots(r.handovers.map(h=>h.p),0xd6008c,15,7.1)]:[];
+  }
+  const ends=drive.stops.map(([x,y])=>{ const s=net.snap(x,y), q=s?net.place(s):[x,y]; return {x:q[0],y:q[1]}; }); if(ends.length){ dots(ends,0xffffff,20,7.5); dots(ends,0x0a5bd8,15,7.6); }
+  drive.shown=-1;
+}
+function driveMeasure(){ // again after another model
+  if(!drive.points) return; drive.res=simulateDrive(drive.points); const r=drive.res, S=r.samples, T=S[S.length-1].t, len=drive.points[drive.points.length-1].d;
+  const X=t=>t/T*600, Y=v=>4+Math.min(1,Math.max(0,(-60-v)/75))*76; let d='', on=false;
+  for(const s of S){ if(s.rsrp==null){ on=false; continue; } d+=(on?'L':'M')+X(s.t).toFixed(1)+' '+Y(s.rsrp).toFixed(1); on=true; }
+  $('dGraph').innerHTML=[-75,-105].map(v=>`<path d="M0 ${Y(v)}H600" stroke="currentColor" opacity=".25" vector-effect="non-scaling-stroke"/>`).join('')+
+    r.handovers.map(h=>`<path d="M${X(h.t).toFixed(1)} 2V82" stroke="#d6008c" opacity=".6" vector-effect="non-scaling-stroke"/>`).join('')+
+    `<path d="${d}" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke"/><path id="dCur" d="M0 0V84" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  const f=(k,v)=>`<span>${k} <b>${v}</b></span>`, pc=v=>(v*100).toFixed(0)+' %';
+  $('dSum').innerHTML=f('Length',(len/1000).toFixed(1)+' km')+f('Mean RSRP',r.mean==null?'—':r.mean.toFixed(1)+' dBm')+f('Lowest',r.low==null?'—':r.low.toFixed(1)+' dBm')+f('−105 dBm or more',pc(r.good))+f('Mean SINR',r.sinr==null?'—':r.sinr.toFixed(1)+' dB')+
+    f('Handovers',r.handovers.length+(r.pingPongs?` (${r.pingPongs} ping-pong)`:''))+f('Cells',r.cells)+(r.none>0?f('No service',pc(r.none)):'')+(drive.against?'<span>One-way streets ignored: no other way</span>':'');
+  $('dRes').hidden=$('dRow').hidden=false; drivePaint(); driveShow();
+}
+function driveShow(){ // car, line to its site, figures and cursor at drive.t
+  const r=drive.res; if(!r) return; const p=placeAt(drive.points,drive.t), T=drive.points[drive.points.length-1].t, i=Math.min(r.samples.length-1,Math.floor(drive.t+1e-6)), s=drive.t>=T?r.samples[r.samples.length-1]:r.samples[i], y=roadHeight(p);
+  car.visible=true; car.position.set(p.x,y,-p.y); car.rotation.y=-p.az*D2R; car.scale.setScalar(Math.max(1,cam.position.distanceTo(car.position)/80));
+  const m=s.cell?cellNamed(cellName(s.cell))?.[0]:null; link.visible=!!m&&!p.tunnel; if(link.visible){ const a=link.geometry.attributes.position; a.setXYZ(0,p.x,y+1,-p.y); a.setXYZ(1,m.userData.ant.x,m.userData.ant.y,m.userData.ant.z); a.needsUpdate=true; const k=cov.layers.find(l=>l.sectors).sectors[s.cell-1].color; link.material.color.setRGB(k[0]/255,k[1]/255,k[2]/255,THREE.SRGBColorSpace); }
+  const n=drive.t>=T?r.samples.length:i+1; for(const q of drive.ahead) q.geometry.setDrawRange(n,Infinity); for(const q of drive.done) q.geometry.setDrawRange(0,n);
+  const h=r.handovers.filter(x=>x.t<=s.t+1e-6).length; for(const q of drive.ho) q.geometry.setDrawRange(0,h);
+  $('dCur')?.setAttribute('d',`M${drive.t/T*600} 0V84`);
+  if(drive.shown===n) return; drive.shown=n; const last=r.handovers[h-1], just=last&&drive.t-last.t<8;
+  $('dNow').innerHTML=`${clock(drive.t)} / ${clock(T)} · ${(p.d/1000).toFixed(2)} km · ${p.kmh} km/h<br>`+(p.tunnel?'<b>Tunnel</b>: no prediction':s.cell?`<b>${s.rsrp.toFixed(1)} dBm</b> · SINR ${s.sinr.toFixed(1)} dB · ${esc(cellName(s.cell))}`:'<b>No service</b>')+(just&&!p.tunnel?` · <b class="ho" style="color:#d6008c">${last.back?'Ping-pong':'Handover'}</b> from ${esc(cellName(last.from))}`:'');
+}
+function driveText(t){ $('dMsg').textContent=t; }
+function driveOpen(){ if(drive.on||!net) return; if(pov) exitPov(true); closeInfo(); closeLayers(); drive.on=true; document.body.classList.add('drive'); $('drive').hidden=false; $('driveGo').setAttribute('aria-pressed',true); driveClear(); }
+function driveClear(){ Object.assign(drive,{stops:[],points:null,res:null,t:0,play:false}); car.visible=link.visible=false; $('dRes').hidden=$('dRow').hidden=true; $('dPlay').textContent='Start'; emptyTrace(); driveText(`${press} the start of the route on the map.`); }
+function driveClose(){ if(!drive.on) return; driveClear(); drive.on=false; document.body.classList.remove('drive'); $('drive').hidden=true; $('driveGo').setAttribute('aria-pressed',false); }
+function driveStop(x,z){ // a place of the map: start, arrival, or one more stop
+  const stops=[...drive.stops,[x,-z]], r=stops.length>1?net.route(stops):(net.prepare(),net.snap(x,-z)?{}:{error:'No road near this place'});
+  if(r.error){ driveText(r.error+'. Try another place.'); return false; }
+  const first=!drive.points; drive.stops=stops;
+  if(stops.length<2){ driveText(`Now ${press.toLowerCase()} the arrival.`); drivePaint(); return true; }
+  Object.assign(drive,{points:r.points,against:r.against}); driveText(`Predicted values, not measurements. ${press} the map to go further.`); driveMeasure(); if(first) driveFrame(); return true;
+}
+function driveFrame(){ // the whole route, from above
+  const b=new THREE.Box3(); for(const p of drive.points) b.expandByPoint(v3.set(p.x,roadHeight(p),-p.y)); const c=b.getCenter(new THREE.Vector3()), s=b.getSize(new THREE.Vector3());
+  const h=Math.max(500,s.z*1.9,s.x*1.7/Math.min(1.4,cam.aspect)); flyTo(new THREE.Vector3(c.x,c.y+h,c.z+h*.55),new THREE.Vector3(c.x,c.y,c.z+h*.08)); }
+function driveClick(e){
+  if(fly) return; const r=renderer.domElement.getBoundingClientRect(); ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1); ray.setFromCamera(ndc,cam);
+  const hit=ray.intersectObject(terrain,true)[0]; if(hit) driveStop(hit.point.x,hit.point.z); }
+function driveNear(){ // behind the car
+  const p=placeAt(drive.points,drive.t), y=roadHeight(p), a=p.az*D2R, t=new THREE.Vector3(p.x,y,-p.y), q=new THREE.Vector3(p.x-Math.sin(a)*330,0,-p.y+Math.cos(a)*330); q.y=Math.max(y+230,(groundAt(q.x,q.z)??0)+60); flyTo(q,t); }
+function drivePlay(on){ if(!drive.res) return; const T=drive.points[drive.points.length-1].t; if(on&&drive.t>=T) drive.t=0; drive.play=on; drive.last=performance.now(); $('dPlay').textContent=on?'Pause':drive.t>=T?'Replay':drive.t?'Continue':'Start'; drive.shown=-1; if(on&&$('dFollow').checked) driveNear(); }
+function stepDrive(){
+  if(!drive.res) return; const now=performance.now(), dt=Math.min(.1,(now-drive.last)/1000), T=drive.points[drive.points.length-1].t; drive.last=now;
+  if(drive.play&&!fly){ drive.t=Math.min(T,drive.t+dt*+$('dSpeed').value); if(drive.t>=T) drivePlay(false); }
+  driveShow();
+  if(drive.play&&!fly&&$('dFollow').checked){ const d=car.position.clone().sub(ctl.target); ctl.target.add(d); cam.position.add(d); const g=meshHeight(cam.position.x,-cam.position.z); if(g!==null) cam.position.y=Math.max(cam.position.y,g+25); }
+}
+function driveCsv(){
+  const r=drive.res, z=geo.projection.zone, e0=geo.projection.origin_easting, n0=geo.projection.origin_northing, q=v=>/[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v; let k=0;
+  const rows=r.samples.map(s=>{ let event=''; for(;k<r.handovers.length&&r.handovers[k].t<=s.t+1e-6;k++){ const h=r.handovers[k]; event+=(event?' + ':'')+`${h.back?'ping-pong':'handover'} from ${cellName(h.from)}`; } if(s.tunnel) event=event||'tunnel'; else if(!s.cell) event=event||'no service';
+    const [la,lo]=toLatLon(s.p.x+e0,s.p.y+n0,z); return ['simulated',model||'map',s.t.toFixed(1),la.toFixed(6),lo.toFixed(6),s.p.d.toFixed(0),s.p.kmh,s.cell?q(cellName(s.cell)):'',s.rsrp?.toFixed(1)??'',s.sinr?.toFixed(1)??'',q(event)].join(); });
+  return ['source,model,time_s,lat,lon,distance_m,speed_kmh,cell,rsrp_dbm,sinr_db,event',...rows].join('\n')+'\n'; }
+$('driveGo').addEventListener('click',()=>{ if(!$('tour').hidden) endTour(); drive.on?driveClose():driveOpen(); });
+$('dX').addEventListener('click',driveClose);
+$('dClear').addEventListener('click',driveClear);
+$('dPlay').addEventListener('click',()=>drivePlay(!drive.play));
+$('dFollow').addEventListener('change',e=>{ if(e.target.checked&&drive.play) driveNear(); });
+$('dCsv').addEventListener('click',()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([driveCsv()],{type:'text/csv'})); a.download='simulated_drive_test.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); });
+for(const n of ['pointerdown','pointermove']) $('dGraph').addEventListener(n,e=>{ if(!drive.res||!e.buttons) return; const b=$('dGraph').getBoundingClientRect(); drive.t=Math.min(1,Math.max(0,(e.clientX-b.left)/b.width))*drive.points[drive.points.length-1].t; drive.shown=-1; if(!drive.play) $('dPlay').textContent='Continue'; });
+// Moving the map by hand stops following the car.
+renderer.domElement.addEventListener('pointermove',e=>{ if(drive.play&&e.buttons===1&&Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>6) $('dFollow').checked=false; });
 
 // ---------- demo: a guided tour, only when the visitor asks for it
 // Each step puts the map in its own state, so Next, Back and Close work at any time.
@@ -829,8 +1105,8 @@ let tourModel='', tourAt=-1, tourRun=0, steps=[], sway=null;
 const touch=matchMedia('(pointer:coarse)').matches, press=touch?'Tap':'Click';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function landed(run){ do await wait(80); while(fly&&run===tourRun); return run===tourRun; }
-function setLayer(id){ if(cov?.layers.some(l=>l.id===id)){ $('cov').value=id; showCoverage(id); } }
-function tourOut(){ exitPov(); closeInfo(); home(); }
+function setLayer(id){ if(cov?.layers.some(l=>l.id===id)){ $('cov').value=id; showCoverage(id); drivePaint(); } }
+function tourOut(){ driveClose(); exitPov(); closeInfo(); home(); }
 function tourCell(m,c){ if(pov) exitPov(); if(selected!==m||cell!==c) showCell(m,c); else behindCell(); }
 function tourPov(m,c){ if(selected!==m||cell!==c){ if(pov) exitPov(); showCell(m,c); } enterPov(); }
 function tourProbe(d,onBuilding){ // a click for the visitor: at d metres in front of the cell, or on a building in view
@@ -876,6 +1152,8 @@ function makeSteps(){
     cov&&{t:'Buildings, from the antenna',b:`${press} a building in this view to see its height and the level there.`,async go(run){ tourPov(a,c); if(await landed(run)) tourProbe(0,true); }},
     b&&{t:'Fly to another site',b:'The camera rises, turns, travels and lands in the other antenna. Untick "Fly over between sites" in Layers for a direct move.',
       async go(run){ if(!pov||selected!==a){ tourPov(a,c); if(!await landed(run)) return; } showSite(b); }},
+    b&&net&&cov&&{t:'Simulated drive test',b:`A car follows the roads and notes the predicted level, the quality and every change of cell. ${press} the start and the arrival to draw your own route, then save it as CSV.`,ring:'drive',
+      async go(run){ tourOut(); setLayer('rsrp'); if(!await landed(run)) return; driveOpen(); const p=a.position, q=b.position; driveStop(p.x,p.z); driveStop(q.x,q.z); if(await landed(run)) drivePlay(true); }},
     {t:'Your display',b:'Change the opacity, hide the buildings or the names, and set the size of the masts.',ring:'layers',lay:true,go(){ tourOut(); setLayer('rsrp'); }},
     {t:'And in the full application',b:'The Unreal version also turns and tilts the antennas: the coverage is computed again at once, with before, after and difference. AtlasScape is free, and builds a map of your own city. <a href="https://github.com/vitodz/AtlasScape" target="_blank" rel="noopener">See the project on GitHub</a>',go(){ tourOut(); }},
   ].filter(Boolean);
@@ -883,7 +1161,7 @@ function makeSteps(){
 function tourCard(n,title,text,back,next){ $('tourN').textContent=n; $('tourT').textContent=title; $('tourB').innerHTML=text; $('tourP').textContent=back; $('tourF').textContent=next; $('tour').hidden=false; }
 function unring(){ for(const e of document.querySelectorAll('.ring')) e.classList.remove('ring'); }
 function showStep(i){
-  const s=steps[tourAt=i], last=i===steps.length-1; tourRun++; tourModelBack(); sway=null; unring(); clearPoint();
+  const s=steps[tourAt=i], last=i===steps.length-1; tourRun++; driveClose(); tourModelBack(); sway=null; unring(); clearPoint();
   document.body.classList.add('tour');
   tourCard(`Demo · ${i+1} of ${steps.length}`,s.t,s.b,i?'Back':'Close',last?'Explore the map':'Next');
   s.go(tourRun);
@@ -911,7 +1189,7 @@ function stepSway(){ // a slow look to both sides, once
 // ---------- render loop
 const v3=new THREE.Vector3();
 function frame(){
-  requestAnimationFrame(frame); if(fly) stepFly(); stepShine(); stepSway(); if(pov) placePov(); else if(!fly) ctl.update(); scaleMasts(); updateHud(); placePoint(); placeArrow(); renderer.render(scene,cam);
+  requestAnimationFrame(frame); if(fly) stepFly(); stepShine(); stepSway(); stepDrive(); if(pov) placePov(); else if(!fly) ctl.update(); scaleMasts(); updateHud(); placePoint(); placeArrow(); renderer.render(scene,cam);
   const show=$('lyL').checked&&sites.visible, w=view.clientWidth, h=view.clientHeight;
   for(const [el,m] of labels){ v3.copy(m.position); v3.y+=m.userData.h*m.scale.y; v3.project(cam);
     const vis=show&&v3.z<1&&Math.abs(v3.x)<1.1&&Math.abs(v3.y)<1.1;
