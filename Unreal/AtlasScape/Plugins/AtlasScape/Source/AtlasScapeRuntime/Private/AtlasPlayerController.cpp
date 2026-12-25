@@ -12,6 +12,8 @@
 #include "Camera/CameraComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerInput.h"
+#include "InputKeyEventArgs.h"
 #include "InputCoreTypes.h"
 #include "SceneView.h"
 
@@ -26,7 +28,7 @@ void AAtlasPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 	FInputModeGameAndUI Mode;
-	Mode.SetHideCursorDuringCapture(false);
+	Mode.SetHideCursorDuringCapture(true);   // like the editor: a drag never stops at the edge of the screen
 	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 	SetInputMode(Mode);
 }
@@ -510,6 +512,154 @@ float AAtlasPlayerController::GetViewTilt() const
 	return P ? -P->EyePitch : 0.f;
 }
 
+double AAtlasPlayerController::HeightAboveGround(const FVector& At)
+{
+	AAtlasTilePack* Pack = GetTilePack();
+	if (!Pack) { return 100000.0; }
+	double Ground = 0;
+	Pack->GroundAltitudeAt(At, Ground);   // 0 outside the map
+	return FMath::Max(FMath::Abs(At.Z - (Pack->GetActorLocation().Z + Ground * 100.0)), 2000.0);
+}
+
+void AAtlasPlayerController::TestInput(FName Key, int32 Event, float Amount)
+{
+	InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), FKey(Key), static_cast<EInputEvent>(Event), Amount, false, FPlatformTime::Cycles64()));
+}
+
+void AAtlasPlayerController::FocusSelection()
+{
+	AAtlasMapPawn* P = MapPawn();
+	if (!P || P->bAntennaView || P->IsFlying()) { return; }
+	const float Down = FMath::Clamp(P->Pitch, -80.f, -20.f);
+	if (Drive)
+	{
+		if (Drive->HasResult()) { P->FlyTo(Drive->PlaceAt(Drive->TimeS), 42000.0, P->Yaw, Down); }
+	}
+	else if (bPoint) { P->FlyTo(PointWorld, 60000.0, P->Yaw, Down); }
+	else if (IsValid(SelectedBuildingTile) || IsValid(SelectedLandmark))
+	{
+		const AActor* A = IsValid(SelectedLandmark) ? static_cast<const AActor*>(SelectedLandmark) : SelectedBuildingTile;
+		P->FlyTo(A->GetActorLocation(), 60000.0, P->Yaw, Down);
+	}
+	else if (IsValid(SelectedSite)) { P->FlyTo(SelectedSite->GetActorLocation(), 60000.0, P->Yaw, Down); }
+}
+
+// Same gestures, directions and mouse sensitivity as a perspective view of the Unreal editor.
+void AAtlasPlayerController::Navigate(AAtlasMapPawn& P, float DeltaTime)
+{
+	constexpr float DegPerPixel = 0.2f;
+	FVector2D Mouse(PressMouse);
+	GetMouse(Mouse);
+	if (WasInputKeyJustPressed(EKeys::LeftMouseButton))
+	{
+		PressMouse = Mouse;
+		DragPixels = 0.f;
+		bDragged = false;
+		AAtlasHUD* Hud = Cast<AAtlasHUD>(GetHUD());
+		bOnButton = Hud && Hud->ClickAt(Mouse);
+	}
+	const bool bLeft = IsInputKeyDown(EKeys::LeftMouseButton) && !bOnButton;
+	const bool bRight = IsInputKeyDown(EKeys::RightMouseButton), bMiddle = IsInputKeyDown(EKeys::MiddleMouseButton);
+	const bool bButton = bLeft || bRight || bMiddle;
+	const bool bAlt = IsInputKeyDown(EKeys::LeftAlt) || IsInputKeyDown(EKeys::RightAlt);
+	// Movement of the mouse itself (up is positive), not of the cursor, which is hidden and still.
+	const FVector2D Drag = PlayerInput ? FVector2D(PlayerInput->GetRawKeyValue(EKeys::MouseX), PlayerInput->GetRawKeyValue(EKeys::MouseY)) : FVector2D::ZeroVector;
+	if (bLeft)
+	{
+		DragPixels += static_cast<float>(Drag.Size());
+		if (DragPixels > 4.f || bRight || bMiddle) { bDragged = true; }
+	}
+	if (WasInputKeyJustReleased(EKeys::LeftMouseButton) && !bDragged && !bOnButton) { ClickMap(PressMouse); }
+
+	float Wheel = 0.f;
+	if (WasInputKeyJustPressed(EKeys::MouseScrollUp)) { Wheel = 1.f; }
+	else if (WasInputKeyJustPressed(EKeys::MouseScrollDown)) { Wheel = -1.f; }
+	const bool bMouseMoves = !Drag.IsNearlyZero() && (bRight || bMiddle || (bLeft && bDragged));
+
+	// Keys: W A S D Q E only while a button is held, arrows and Page Up / Down at any time.
+	auto Key = [this, bButton](const FKey& WithButton, const FKey& Always) { return (bButton && IsInputKeyDown(WithButton)) || IsInputKeyDown(Always) ? 1.f : 0.f; };
+	const float Ahead = Key(EKeys::W, EKeys::Up) - Key(EKeys::S, EKeys::Down);
+	const float Side = Key(EKeys::D, EKeys::Right) - Key(EKeys::A, EKeys::Left);
+	const float Rise = Key(EKeys::E, EKeys::PageUp) - Key(EKeys::Q, EKeys::PageDown);
+
+	if (P.bAntennaView)
+	{
+		// The camera is fixed to the antenna: it only looks around and zooms.
+		const float Fine = DegPerPixel / P.EyeZoom;
+		if (bMouseMoves) { TurnAntennaView(Drag.X * Fine, -Drag.Y * Fine); }
+		if (Ahead != 0.f || Side != 0.f) { TurnAntennaView(Side * 25.f * DeltaTime / P.EyeZoom, -Ahead * 15.f * DeltaTime / P.EyeZoom); }
+		if (Wheel != 0.f && !P.IsFlying()) { P.EyeZoom *= Wheel > 0 ? 1.15f : 1.f / 1.15f; P.UpdateCamera(); }
+		bWasOrbiting = false;
+		return;
+	}
+
+	const bool bFollowing = Drive && Drive->bPlaying && Drive->bFollow;
+	auto LeaveCar = [this]() { if (Drive) { Drive->bFollow = false; } };
+	const double Height = HeightAboveGround(P.GetActorLocation());
+
+	const bool bOrbiting = bAlt && bMouseMoves;
+	if (bOrbiting)
+	{
+		if (!bFollowing)
+		{
+			P.BeginFree();
+			FVector Hit;
+			const FVector Eye = P.GetActorLocation(), Way = P.GetActorRotation().Vector();
+			// Turn around what is at the centre of the picture.
+			if (!bWasOrbiting && GetTilePack() && TilePack->RaycastTerrain(Eye, Way, Hit) && FVector::Dist(Eye, Hit) > P.MinDistance && FVector::Dist(Eye, Hit) < P.MaxDistance)
+			{
+				P.Target = Hit;
+				P.Distance = FVector::Dist(Eye, Hit);
+			}
+		}
+		if (bMiddle)
+		{
+			LeaveCar();
+			P.BeginFree();
+			P.MoveBy((FRotationMatrix(P.GetActorRotation()).GetScaledAxis(EAxis::Y) * Drag.X + FVector::UpVector * Drag.Y) * P.Distance * 0.0012);
+		}
+		else if (bRight) { P.Zoom(FMath::Exp(static_cast<float>(-(Drag.X + Drag.Y) * 0.005))); }
+		else { P.Orbit(Drag.X * DegPerPixel, Drag.Y * DegPerPixel); }
+	}
+	else if (bMouseMoves)
+	{
+		LeaveCar();
+		P.BeginFree();
+		const FRotationMatrix Axes(P.GetActorRotation());
+		const double PerPixel = Height * 0.002 * P.SpeedScale;
+		if (bMiddle) { P.MoveBy((Axes.GetScaledAxis(EAxis::Y) * Drag.X + Axes.GetScaledAxis(EAxis::Z) * Drag.Y) * PerPixel); }
+		else if (bLeft && bRight) { P.MoveBy((Axes.GetScaledAxis(EAxis::Y) * Drag.X + FVector::UpVector * Drag.Y) * PerPixel); }
+		else if (bLeft)
+		{
+			P.Look(Drag.X * DegPerPixel, 0.f);
+			P.MoveBy(FRotator(0.f, P.Yaw, 0.f).Vector() * Drag.Y * PerPixel);
+		}
+		else { P.Look(Drag.X * DegPerPixel, Drag.Y * DegPerPixel); }
+	}
+	bWasOrbiting = bAlt && bButton && (bWasOrbiting || bOrbiting);
+
+	if (Wheel != 0.f && bRight) { P.SpeedScale = FMath::Clamp(P.SpeedScale * (Wheel > 0 ? 1.25f : 0.8f), 0.1f, 10.f); }
+	else if (Wheel != 0.f && bFollowing) { P.Zoom(Wheel > 0 ? 0.85f : 1.f / 0.85f); }
+	else if (Wheel != 0.f)
+	{
+		P.BeginFree();
+		P.MoveBy(P.GetActorRotation().Vector() * Wheel * Height * 0.2 * P.SpeedScale);
+	}
+
+	const FVector Way = P.GetActorRotation().Vector() * Ahead + FRotationMatrix(P.GetActorRotation()).GetScaledAxis(EAxis::Y) * Side + FVector::UpVector * Rise;
+	if (!Way.IsNearlyZero()) { LeaveCar(); }
+	P.Fly(Way.GetClampedToMaxSize(1.0) * Height * P.SpeedScale, DeltaTime);
+
+	// Z and C change the field of view while a button is held; it comes back on release.
+	if (!P.IsFlying())
+	{
+		const float Fov = P.Camera->FieldOfView;
+		const float Open = bButton ? (IsInputKeyDown(EKeys::Z) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::C) ? 1.f : 0.f) : 0.f;
+		if (Open != 0.f) { P.Camera->SetFieldOfView(FMath::Clamp(Fov + Open * 40.f * DeltaTime, 5.f, 120.f)); }
+		else if (!bButton && Fov != 50.f) { P.Camera->SetFieldOfView(FMath::FInterpTo(Fov, 50.f, DeltaTime, 12.f)); }
+	}
+}
+
 void AAtlasPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
@@ -520,75 +670,21 @@ void AAtlasPlayerController::PlayerTick(float DeltaTime)
 	// Frame the map once it is loaded.
 	if (!bHomed && Pack && Pack->IsLoaded()) { GoHome(); bHomed = true; }
 
-	float Mx = 0, My = 0;
-	const bool bHasMouse = GetMousePosition(Mx, My);
-	const FVector2D Mouse(Mx, My);
-	const FVector2D Delta = (bHasMouse && bHaveLastMouse) ? Mouse - LastMouse : FVector2D::ZeroVector;
-	bHaveLastMouse = bHasMouse;
-	LastMouse = Mouse;
+	Navigate(*P, DeltaTime);
 
-	// Pan speed grows with the distance so a drag moves the map by about the same amount on screen.
-	const float PanPerPixel = static_cast<float>(P->Distance * 0.0012);
-
-	const bool bAntenna = P->bAntennaView;
-	const float DegPerPixel = P->Camera->FieldOfView / 1600.f;
-	if (WasInputKeyJustPressed(EKeys::LeftMouseButton))
-	{
-		PressMouse = Mouse;
-		bDragged = false;
-		AAtlasHUD* Hud = Cast<AAtlasHUD>(GetHUD());
-		bOnButton = Hud && Hud->ClickAt(Mouse);
-	}
-	if (!bOnButton && IsInputKeyDown(EKeys::LeftMouseButton) && !Delta.IsNearlyZero())
-	{
-		if (FVector2D::Distance(Mouse, PressMouse) > 4.f) { bDragged = true; }
-		if (bDragged && bAntenna) { TurnAntennaView(-Delta.X * DegPerPixel, -Delta.Y * DegPerPixel); }
-		else if (bDragged) { P->StopFlying(); P->Pan(-Delta.X * PanPerPixel, Delta.Y * PanPerPixel); if (Drive) { Drive->bFollow = false; } }
-	}
-	if (WasInputKeyJustReleased(EKeys::LeftMouseButton) && !bDragged && !bOnButton) { ClickMap(Mouse); }
-	if (IsInputKeyDown(EKeys::RightMouseButton) && !Delta.IsNearlyZero())
-	{
-		if (!bAntenna) { P->StopFlying(); }
-		if (bAntenna) { TurnAntennaView(-Delta.X * DegPerPixel, -Delta.Y * DegPerPixel); }
-		else { P->Orbit(Delta.X * 0.25f, -Delta.Y * 0.25f); }
-	}
-
-	float Wheel = GetInputAnalogKeyState(EKeys::MouseWheelAxis);
-	if (FMath::IsNearlyZero(Wheel))
-	{
-		if (WasInputKeyJustPressed(EKeys::MouseScrollUp)) { Wheel = 1.f; }
-		else if (WasInputKeyJustPressed(EKeys::MouseScrollDown)) { Wheel = -1.f; }
-	}
-	if (!FMath::IsNearlyZero(Wheel))
-	{
-		if (!bAntenna) { P->StopFlying(); }
-		if (bAntenna) { P->EyeZoom *= Wheel > 0 ? 1.15f : 1.f / 1.15f; P->UpdateCamera(); }
-		else { P->Zoom(Wheel > 0 ? 0.85f : 1.f / 0.85f); }
-	}
-
-	// Keyboard
-	if (WasInputKeyJustPressed(EKeys::T)) { SetDriveOpen(!IsDriveOpen()); }
-	if (Drive && WasInputKeyJustPressed(EKeys::SpaceBar)) { PlayDrive(!Drive->bPlaying); }
-	if (!Drive && WasInputKeyJustPressed(EKeys::V)) { SetAntennaView(!P->bAntennaView); }
-	if (!Drive && WasInputKeyJustPressed(EKeys::N)) { NextSector(); }
-	auto Move = [this, P, DeltaTime, PanPerPixel](float Right, float Forward)
-	{
-		if (P->bAntennaView) { TurnAntennaView(Right * 25.f * DeltaTime / P->EyeZoom, -Forward * 15.f * DeltaTime / P->EyeZoom); return; }
-		P->StopFlying();
-		if (Drive) { Drive->bFollow = false; }
-		P->Pan(Right * PanPerPixel * 600.f * DeltaTime, Forward * PanPerPixel * 600.f * DeltaTime);
-	};
-	if (IsInputKeyDown(EKeys::W) || IsInputKeyDown(EKeys::Up)) { Move(0, 1); }
-	if (IsInputKeyDown(EKeys::S) || IsInputKeyDown(EKeys::Down)) { Move(0, -1); }
-	if (IsInputKeyDown(EKeys::D) || IsInputKeyDown(EKeys::Right)) { Move(1, 0); }
-	if (IsInputKeyDown(EKeys::A) || IsInputKeyDown(EKeys::Left)) { Move(-1, 0); }
-	if (IsInputKeyDown(EKeys::Q)) { P->StopFlying(); P->Orbit(-60.f * DeltaTime, 0); }
-	if (IsInputKeyDown(EKeys::E)) { P->StopFlying(); P->Orbit(60.f * DeltaTime, 0); }
-	if (WasInputKeyJustPressed(EKeys::Home)) { GoHome(); }
-	if (Pack && WasInputKeyJustPressed(EKeys::C)) { Pack->CycleCoverageLayer(); }
-	if (Pack && WasInputKeyJustPressed(EKeys::M)) { Pack->NextModel(); }
-	if (Pack && WasInputKeyJustPressed(EKeys::R)) { Pack->SetRoadsVisible(!Pack->AreRoadsVisible()); }
-	if (Pack && WasInputKeyJustPressed(EKeys::B))
+	// Shortcuts. While a mouse button is held the keys fly the camera, like in the editor.
+	const bool bKeys = !IsInputKeyDown(EKeys::LeftMouseButton) && !IsInputKeyDown(EKeys::RightMouseButton) && !IsInputKeyDown(EKeys::MiddleMouseButton);
+	auto Pressed = [this, bKeys](const FKey& Key) { return bKeys && WasInputKeyJustPressed(Key); };
+	if (Pressed(EKeys::T)) { SetDriveOpen(!IsDriveOpen()); }
+	if (Drive && Pressed(EKeys::SpaceBar)) { PlayDrive(!Drive->bPlaying); }
+	if (!Drive && Pressed(EKeys::V)) { SetAntennaView(!P->bAntennaView); }
+	if (!Drive && Pressed(EKeys::N)) { NextSector(); }
+	if (Pressed(EKeys::F)) { FocusSelection(); }
+	if (Pressed(EKeys::Home)) { GoHome(); }
+	if (Pack && Pressed(EKeys::C)) { Pack->CycleCoverageLayer(); }
+	if (Pack && Pressed(EKeys::M)) { Pack->NextModel(); }
+	if (Pack && Pressed(EKeys::R)) { Pack->SetRoadsVisible(!Pack->AreRoadsVisible()); }
+	if (Pack && Pressed(EKeys::B))
 	{
 		Pack->SetBuildingsVisible(!Pack->AreBuildingsVisible());
 		if (!Pack->AreBuildingsVisible()) { SelectBuilding(nullptr, INDEX_NONE); }
@@ -599,9 +695,9 @@ void AAtlasPlayerController::PlayerTick(float DeltaTime)
 		Drive->Step(DeltaTime, P->IsFlying(), P->GetActorLocation());
 		if (Drive->bPlaying && Drive->bFollow && !P->IsFlying()) { P->Target = Drive->GetActorLocation(); P->UpdateCamera(); }
 	}
-	// Keep the orbit target on the ground.
+	// Keep the framed point on the ground; in free flight the camera stays where the user puts it.
 	if (P->IsFlying()) { P->AdvanceFlight(DeltaTime); }
-	else if (Pack && !P->bAntennaView)
+	else if (Pack && !P->bAntennaView && !P->bFree)
 	{
 		double Ground = 0;
 		if (Pack->GroundAltitudeAt(P->Target, Ground))
@@ -657,7 +753,7 @@ void AAtlasPlayerController::UpdateHover()
 	HoverClutter = Pack->ClutterAt(Hit);
 	HoverCoverage = Pack->CoverageTextAt(Hit);
 	bHoverValid = true;
-	const bool bBusy = !P || P->IsFlying() || IsInputKeyDown(EKeys::LeftMouseButton) || IsInputKeyDown(EKeys::RightMouseButton);
+	const bool bBusy = !P || P->IsFlying() || IsInputKeyDown(EKeys::LeftMouseButton) || IsInputKeyDown(EKeys::RightMouseButton) || IsInputKeyDown(EKeys::MiddleMouseButton);
 	if (Drive || bOnArrow || bBusy || !Pack->GetActiveCoverage() || (Hud && Hud->IsOnPanel(Mouse, FVector2D::ZeroVector))) { return; }
 	AAtlasSite* Server = nullptr;
 	bHoverLabel = Pack->ServerAt(Hit, HoverServer, HoverColor, Server);

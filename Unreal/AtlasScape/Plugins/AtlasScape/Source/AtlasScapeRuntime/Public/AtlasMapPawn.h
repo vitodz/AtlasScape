@@ -1,4 +1,4 @@
-// AtlasScape - map camera: orbits around a target point on the ground.
+// AtlasScape - map camera: flies freely like the Unreal editor, or frames a point on the ground.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -26,7 +26,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") double MaxDistance = 4000000.0;
 
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void UpdateCamera();
-	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void Pan(float RightCm, float ForwardCm);
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void Orbit(float DeltaYaw, float DeltaPitch);
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void Zoom(float Factor);
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void FocusOn(const FVector& WorldPoint, double NewDistance);
@@ -40,6 +39,15 @@ public:
 	void GlideFrom(const FTransform& Start, float StartFov);
 	// Yaw from a camera position to a point.
 	static float HeadingTo(const FVector& From, const FVector& To) { return static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(To.Y - From.Y, To.X - From.X))); }
+	// Free flight: the user moves the camera itself. The first call keeps the current picture.
+	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") bool bFree = false;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") float SpeedScale = 1.f;
+	void BeginFree();
+	// Turns the camera on the spot (degrees).
+	void Look(float DeltaYaw, float DeltaPitch);
+	void MoveBy(const FVector& WorldOffset);
+	// Flies with the inertia of the editor; Wanted is the speed to reach (cm/s). Returns true while moving.
+	bool Fly(const FVector& Wanted, float DeltaTime);
 	float FlightProgress() const { return FlyTime; }
 	void StopFlying();
 	bool IsFlying() const { return FlyTime >= 0.f; }
@@ -52,6 +60,8 @@ public:
 	void SetAntennaView(bool bOn);
 
 private:
+	FVector Velocity = FVector::ZeroVector;
+	double WantedSpeed = 0;   // last speed asked for: the flight ends at 2 % of it
 	float FlyTime = -1.f, FlySeconds = 0.8f;
 	bool bOverflight = false, bGlide = false;
 	FVector OverEye0 = FVector::ZeroVector;

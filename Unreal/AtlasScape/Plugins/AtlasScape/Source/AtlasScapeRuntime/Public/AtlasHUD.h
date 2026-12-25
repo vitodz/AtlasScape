@@ -51,6 +51,7 @@ private:
 	void DrawLobe(class AAtlasPlayerController& PC);
 	void DrawAntennaBar(class AAtlasPlayerController& PC, class AAtlasTilePack& Pack);
 	float PickerBottom = 0.f;
+	float HelpBottom = 92.f;   // bottom of the help, top right
 	void DrawDriveMarks(class AAtlasPlayerController& PC);   // on the map, under the panels
 	void DrawDrivePanel(class AAtlasPlayerController& PC, class AAtlasTilePack& Pack);
 	void DrawBeam(class AAtlasPlayerController& PC, class AAtlasTilePack& Pack);

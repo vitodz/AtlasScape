@@ -230,7 +230,7 @@ void AAtlasHUD::DrawPicker(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 	struct FCell { float X, Y; int32 Index; };
 	TArray<FCell> Cells;
 	TArray<float> BandY;
-	float Y = 92.f * TextScale + Pad;
+	float Y = HelpBottom + Pad;
 	const float Top = Y - Pad;
 	Y += Row * (Last - First + 1);
 	const float CellLeft = X + Pad + 60.f * TextScale;
@@ -341,7 +341,7 @@ void AAtlasHUD::DrawDrivePanel(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 	TWeakObjectPtr<AAtlasPlayerController> Weak(&PC);
 	const bool bOpen = PC.IsDriveOpen();
 	const float ButtonW = 380.f * TextScale, Row = LineHeight() + 12.f;
-	const float Bx = Canvas->ClipX - ButtonW - 12.f, By = bOpen || PickerBottom <= 0 ? 92.f * TextScale : PickerBottom;
+	const float Bx = Canvas->ClipX - ButtonW - 12.f, By = bOpen || PickerBottom <= 0 ? HelpBottom : PickerBottom;
 	DrawButton(Bx, By, bOpen ? TEXT("Close the drive test (T)") : TEXT("Drive test (T)"), bOpen, [Weak, bOpen]() { if (Weak.IsValid()) { Weak->SetDriveOpen(!bOpen); } }, ButtonW);
 	Cards.Add(Buttons.Last().Box);
 	AAtlasDriveTest* D = PC.Drive;
@@ -816,12 +816,20 @@ void AAtlasHUD::DrawHUD()
 	}
 
 	// Help and attribution
-	TArray<FString> Help = {TEXT("Left drag: move   Right drag: rotate   Wheel: zoom   Click a site or an antenna: select   Home: overview")};
+	TArray<FString> Help;
+	const AAtlasMapPawn* View = PC ? Cast<AAtlasMapPawn>(PC->GetPawn()) : nullptr;
+	if (bAntenna) { Help.Add(TEXT("Drag or arrows: look around   Wheel: zoom   Click a site or an antenna: select   Home: overview")); }
+	else
+	{
+		Help.Add(TEXT("Right drag: look   Button held + W A S D Q E: fly   Left drag: move and turn   Middle drag: pan   Wheel: forward, back"));
+		Help.Add(FString::Printf(TEXT("Alt + left drag: orbit   F: focus   Home: overview   Right button + wheel: speed x%.1f   Click a site or an antenna: select"), View ? View->SpeedScale : 1.f));
+	}
 	if (Pack && Pack->HasCoverage()) { Help.Add(FString(TEXT("C: next coverage layer   ")) + (Pack->GetModels().Num() > 1 ? TEXT("M: next propagation model   ") : TEXT("")) + (Pack->HasRoads() ? TEXT("R: roads   ") : TEXT("")) + TEXT("B: show or hide buildings")); }
 	if (PC && PC->IsDriveOpen()) { Help.Add(TEXT("Click the map: start, arrival, more stops   Space: start or pause   T: close the drive test")); }
 	else if (Pack && Pack->GetSites().Num() > 0) { Help.Add(bAntenna ? TEXT("V: leave the view   N: next cell   Click the ground or a building: predicted RSRP") : PC && PC->GetSelectedCell() ? TEXT("V: view from the antenna   N: next cell   Click the ground or a building: predicted RSRP") : TEXT("Click the map: the site that covers the place shines   Click an empty place: the light stops")); }
 	if (Pack && !Pack->GetAttribution().IsEmpty()) { Help.Add(Pack->GetAttribution()); }
 	DrawPanel(-12, 12, Help, FLinearColor(0.02f, 0.05f, 0.1f, 0.55f));
+	HelpBottom = Cards.Num() > 0 ? static_cast<float>(Cards.Last().Max.Y) + 6.f : 92.f * TextScale;
 	const bool bDrive = PC && PC->IsDriveOpen();
 	PickerBottom = 0.f;
 	if (PC && Pack && Pack->IsLoaded() && !bDrive) { DrawPicker(*PC, *Pack); }

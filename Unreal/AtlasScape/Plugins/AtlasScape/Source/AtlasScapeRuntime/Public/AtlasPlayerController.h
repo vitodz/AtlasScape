@@ -1,7 +1,11 @@
 // AtlasScape - mouse/keyboard map controls, terrain picking and site selection.
-//   Left drag: pan | Right drag: rotate | Wheel: zoom | Click a site or a panel: select
+// The camera moves like in a perspective view of the Unreal editor:
+//   Right drag: look around | Left drag: forward, back and turn | Middle or left + right drag: pan | Wheel: forward, back
+//   Any button held + W/A/S/D: fly, Q/E: down, up, Z/C: field of view | Arrows, Page Up / Down: fly at any time
+//   Right button + wheel: speed | Alt + left drag: orbit | Alt + right drag: closer, further | F: focus
+// Click a site or a panel: select
 //   V: view from the antenna on / off | N: next cell
-//   W/A/S/D or arrows: pan | Q/E: rotate | Home: overview | C: next coverage layer | B: buildings on / off
+//   Home: overview | C: next coverage layer | B: buildings on / off
 //   R: roads on / off | T: simulated drive test | Space: start or pause it
 #pragma once
 
@@ -87,6 +91,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void SelectBuilding(AAtlasBuildingTile* Tile, int32 Index);
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void SelectLandmark(AAtlasLandmark* Landmark);
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void GoHome();
+	// Brings the camera to the clicked place, the selection or the drive test, keeping its direction.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void FocusSelection();
+	// Sends a key or a mouse move as if it came from the keyboard or the mouse (for tests). Event: 0 pressed, 1 released, 4 axis.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void TestInput(FName Key, int32 Event, float Amount);
 
 	// Selects a cell and puts the camera in place of its antenna.
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void SelectSector(AAtlasSite* Site, int32 Index);
@@ -121,9 +129,9 @@ public:
 
 private:
 	UPROPERTY() TObjectPtr<AAtlasTilePack> TilePack;
-	FVector2D LastMouse = FVector2D::ZeroVector;
 	FVector2D PressMouse = FVector2D::ZeroVector;
-	bool bHaveLastMouse = false, bDragged = false, bHomed = false, bOnButton = false;
+	float DragPixels = 0.f;
+	bool bWasOrbiting = false, bDragged = false, bHomed = false, bOnButton = false;
 	int32 SeenCoverageVersion = 0;
 	bool bPointWaiting = false;   // the level of the cell was not ready
 	void UpdatePoint();
@@ -135,4 +143,7 @@ private:
 	void FollowCell();
 	AAtlasMapPawn* MapPawn() const;
 	void UpdateHover();
+	void Navigate(AAtlasMapPawn& P, float DeltaTime);
+	// Height above the ground (cm): moves are faster from far and finer near the streets.
+	double HeightAboveGround(const FVector& At);
 };

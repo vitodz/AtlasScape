@@ -45,13 +45,19 @@ Click **Play**. You should see:
 
 | Action | Effect |
 |---|---|
-| Left drag | Move |
-| Right drag | Rotate |
-| Wheel | Zoom |
-| W / A / S / D or arrows | Move |
-| Q / E | Turn |
+| Right drag | Look around, on the spot |
+| Any mouse button held + W / A / S / D | Fly forward, left, back, right |
+| Any mouse button held + Q / E | Fly down / up |
+| Any mouse button held + Z / C | Wider / narrower view, back to normal on release |
+| Left drag | Up and down: forward and back. Sideways: turn |
+| Middle drag, or left + right drag | Slide sideways, up and down |
+| Wheel | Forward, back |
+| Right button held + wheel | Flight speed (shown at the top right) |
+| Alt + left / right / middle drag | Orbit / closer, further / slide |
+| Arrows, Page Up / Page Down | Fly without the mouse |
+| F | Go to the clicked place, the selected site or the car |
 | Home | Overview |
-| C | Next coverage layer (RSRP, SINR, best server, handover zones, pilot pollution, none) |
+| C (no mouse button held) | Next coverage layer (RSRP, SINR, best server, handover zones, pilot pollution, none) |
 | M | Next propagation model |
 | B | Show or hide the buildings |
 | R | Show or hide the roads |
@@ -63,6 +69,11 @@ Click **Play**. You should see:
 | V | Enter or leave the view from the antenna |
 | N | Next cell of the site |
 
+The camera moves like in a perspective view of the Unreal editor: same gestures, directions and
+mouse sensitivity. One difference: the speed also follows the height above the ground, so the
+same keys cross the whole map from high up and move slowly between the buildings. In the view
+from an antenna the camera stays at the antenna: it only looks around and zooms.
+
 With a coverage layer on, the site and cell that cover the place are shown beside the mouse.
 If that site is out of view, an orange arrow at the edge of the screen points to it. Click the
 arrow: the camera steps back until the site is in view, still looking at the place. The light
@@ -70,7 +81,7 @@ needs the included `M_AtlasTerrain` material; another terrain material works wit
 
 The **Sites and cells** list on the right can also be used to choose. When you choose a
 cell, the camera takes the place of the antenna: at its height, with its azimuth and tilt.
-You see what the cell sees. Drag or use the arrows to look around, the wheel to zoom, and
+You see what the cell sees. Drag (either button) or use the arrows to look around, the wheel to zoom, and
 **Recentre** to return to the axis of the cell. This changes neither the cell nor the
 computed coverage. **Leave** (or V) shows the cell from outside.
 

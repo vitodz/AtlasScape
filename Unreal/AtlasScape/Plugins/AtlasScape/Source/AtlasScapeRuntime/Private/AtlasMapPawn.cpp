@@ -14,6 +14,13 @@ AAtlasMapPawn::AAtlasMapPawn()
 void AAtlasMapPawn::FlyTo(const FVector& WorldPoint, double NewDistance, float NewYaw, float NewPitch, float Seconds)
 {
 	StopFlying();
+	if (bFree)
+	{
+		// From anywhere: a direct move of the camera itself.
+		Target = WorldPoint; Distance = NewDistance; Yaw = NewYaw; Pitch = NewPitch;
+		GlideFrom(GetActorTransform(), Camera->FieldOfView);
+		return;
+	}
 	FlySeconds = FMath::Max(Seconds, 0.05f);
 	FlyTarget0 = Target; FlyTarget1 = WorldPoint;
 	FlyDistance0 = Distance; FlyDistance1 = NewDistance;
@@ -29,17 +36,18 @@ void AAtlasMapPawn::StopFlying()
 	bOverflight = false;
 	if (!bInAir) { return; }
 	Camera->SetFieldOfView(50.f);
-	// Interrupted on the way: orbit around the ground point seen now, so the picture does not jump.
+	// Interrupted on the way: free flight from here, so the picture does not jump.
 	const FRotator R = GetActorRotation();
 	Yaw = R.Yaw;
-	Pitch = FMath::Clamp(static_cast<float>(FRotator::NormalizeAxis(R.Pitch)), -89.f, -6.f);
-	Distance = FMath::Clamp((GetActorLocation().Z - FlyTarget1.Z) / FMath::Sin(FMath::DegreesToRadians(-Pitch)), MinDistance, MaxDistance);
+	Pitch = static_cast<float>(FRotator::NormalizeAxis(R.Pitch));
+	bFree = true;
 	Target = GetActorLocation() + FRotator(Pitch, Yaw, 0.f).Vector() * Distance;
 	UpdateCamera();
 }
 
 void AAtlasMapPawn::BeginOverflight(const FTransform& Start, const FVector& LookAt)
 {
+	bFree = false;
 	FlyTime = -1.f;
 	OverEye0 = Start.GetLocation();
 	const FRotator R = Start.Rotator();
@@ -58,6 +66,7 @@ void AAtlasMapPawn::BeginOverflight(const FTransform& Start, const FVector& Look
 
 void AAtlasMapPawn::GlideFrom(const FTransform& Start, float StartFov)
 {
+	bFree = false;
 	FlyTarget1 = Target;
 	FlyDistance1 = Distance;
 	FlyYaw1 = Yaw;
@@ -180,6 +189,8 @@ void AAtlasMapPawn::AdvanceFlight(float DeltaTime)
 void AAtlasMapPawn::SetAntennaView(bool bOn)
 {
 	bAntennaView = bOn;
+	bFree = false;
+	Velocity = FVector::ZeroVector;
 	FlyTime = -1.f;
 	bOverflight = false;
 	if (!bOn) { Camera->SetFieldOfView(50.f); }
@@ -197,18 +208,43 @@ void AAtlasMapPawn::UpdateCamera()
 		SetActorLocationAndRotation(Eye, FRotator(EyePitch, EyeYaw, 0.f));
 		return;
 	}
-	Pitch = FMath::Clamp(Pitch, -89.f, -6.f);
+	Pitch = FMath::Clamp(Pitch, -89.f, bFree ? 89.f : -6.f);
 	Distance = FMath::Clamp(Distance, MinDistance, MaxDistance);
 	const FRotator R(Pitch, Yaw, 0.f);
 	SetActorLocationAndRotation(Target - R.Vector() * Distance, R);
 }
 
-void AAtlasMapPawn::Pan(float RightCm, float ForwardCm)
+void AAtlasMapPawn::BeginFree()
 {
-	const FVector Forward = FRotator(0.f, Yaw, 0.f).Vector();
-	const FVector Right = FRotator(0.f, Yaw + 90.f, 0.f).Vector();
-	Target += Right * RightCm + Forward * ForwardCm;
+	if (bAntennaView || bFree) { return; }
+	StopFlying();
+	bFree = true;
+}
+
+void AAtlasMapPawn::Look(float DeltaYaw, float DeltaPitch)
+{
+	const FVector At = GetActorLocation();
+	Yaw = FRotator::NormalizeAxis(Yaw + DeltaYaw);
+	Pitch = FMath::Clamp(Pitch + DeltaPitch, -89.f, 89.f);
+	Target = At + FRotator(Pitch, Yaw, 0.f).Vector() * Distance;
 	UpdateCamera();
+}
+
+void AAtlasMapPawn::MoveBy(const FVector& WorldOffset)
+{
+	Target += WorldOffset;
+	UpdateCamera();
+}
+
+bool AAtlasMapPawn::Fly(const FVector& Wanted, float DeltaTime)
+{
+	if (!Wanted.IsNearlyZero()) { BeginFree(); WantedSpeed = Wanted.Size(); }
+	if (!bFree) { Velocity = FVector::ZeroVector; return false; }
+	const float Dt = FMath::Min(DeltaTime, 0.1f);
+	Velocity = FMath::Lerp(Velocity, Wanted, static_cast<double>(1.f - FMath::Exp(-10.f * Dt)));
+	if (Wanted.IsNearlyZero() && Velocity.Size() < WantedSpeed * 0.02) { Velocity = FVector::ZeroVector; return false; }
+	MoveBy(Velocity * Dt);
+	return true;
 }
 
 void AAtlasMapPawn::Orbit(float DeltaYaw, float DeltaPitch)
@@ -226,6 +262,7 @@ void AAtlasMapPawn::Zoom(float Factor)
 
 void AAtlasMapPawn::FocusOn(const FVector& WorldPoint, double NewDistance)
 {
+	bFree = false;
 	Target = WorldPoint;
 	if (NewDistance > 0) { Distance = NewDistance; }
 	UpdateCamera();
