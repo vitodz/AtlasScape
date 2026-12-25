@@ -76,6 +76,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AtlasScape") FVector GetCellEye(int32 Index) const;
 	// Enlarged from far away, real size from 200 m: the antenna seen when arriving is then where it really is.
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void ScaleForCamera(const FVector& Camera);
+	// Size of the drawing seen from a camera position.
+	float ScaleFrom(const FVector& Camera) const;
 	UFUNCTION(BlueprintPure, Category = "AtlasScape") float GetDrawScale() const { return DrawScale > 0.f ? DrawScale : VisualScale; }
 
 	// Hook for Blueprint children (e.g. to add labels or custom meshes).

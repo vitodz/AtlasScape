@@ -11,10 +11,10 @@ AAtlasMapPawn::AAtlasMapPawn()
 	Camera->SetFieldOfView(50.f);
 }
 
-void AAtlasMapPawn::FlyTo(const FVector& WorldPoint, double NewDistance, float NewYaw, float NewPitch)
+void AAtlasMapPawn::FlyTo(const FVector& WorldPoint, double NewDistance, float NewYaw, float NewPitch, float Seconds)
 {
 	StopFlying();
-	FlySeconds = 0.8f;
+	FlySeconds = FMath::Max(Seconds, 0.05f);
 	FlyTarget0 = Target; FlyTarget1 = WorldPoint;
 	FlyDistance0 = Distance; FlyDistance1 = NewDistance;
 	FlyYaw0 = Yaw; FlyYaw1 = Yaw + FMath::FindDeltaAngleDegrees(Yaw, NewYaw);

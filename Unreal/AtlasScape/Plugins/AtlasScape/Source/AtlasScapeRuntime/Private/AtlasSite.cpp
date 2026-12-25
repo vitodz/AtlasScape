@@ -90,10 +90,15 @@ FVector AAtlasSite::GetCellEye(int32 Index) const
 	return GetAntennaWorld() + FRotator(0.f, Yaw, 0.f).Vector() * 110.0 + FRotator(-Sectors[Panel].TotalTiltDeg(), Yaw, 0.f).Vector() * 10.0;
 }
 
+float AAtlasSite::ScaleFrom(const FVector& Camera) const
+{
+	return FMath::Clamp(static_cast<float>(FVector::Dist(Camera, GetAntennaWorld()) / 20000.0), 1.f, FMath::Max(VisualScale, 1.f));
+}
+
 void AAtlasSite::ScaleForCamera(const FVector& Camera)
 {
 	const float Largest = FMath::Max(VisualScale, 1.f);
-	const float Wanted = FMath::Clamp(static_cast<float>(FVector::Dist(Camera, GetAntennaWorld()) / 20000.0), 1.f, Largest);
+	const float Wanted = ScaleFrom(Camera);
 	const float Now = GetDrawScale();
 	const bool bLimit = Wanted == 1.f || Wanted == Largest;
 	if (Now == Wanted || (!bLimit && FMath::Abs(Wanted - Now) < 0.005f * Now)) { return; }

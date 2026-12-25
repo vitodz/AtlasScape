@@ -30,8 +30,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void Orbit(float DeltaYaw, float DeltaPitch);
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void Zoom(float Factor);
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void FocusOn(const FVector& WorldPoint, double NewDistance);
-	// Same as FocusOn with a smooth move (0.8 s) and new angles.
-	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void FlyTo(const FVector& WorldPoint, double NewDistance, float NewYaw, float NewPitch);
+	// Same as FocusOn with a smooth move and new angles.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void FlyTo(const FVector& WorldPoint, double NewDistance, float NewYaw, float NewPitch, float Seconds = 0.8f);
 	// Overflight: the camera rises, turns towards the point, then goes to it. Starts from the pose Start.
 	void FlyOver(const FTransform& Start, const FVector& WorldPoint, double NewDistance, float NewYaw, float NewPitch);
 	// Same, ending in the antenna view (Eye, EyeYaw, EyePitch).

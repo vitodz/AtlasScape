@@ -144,6 +144,9 @@ void AAtlasTilePack::ClearLoaded()
 	Coverage = BaseCoverage = FAtlasCoverage();
 	DifferenceLayer = FAtlasCoverageLayer();
 	Compare = EAtlasCompare::After;
+	Shining.Reset();
+	ShineLight = 0.f;
+	ShineTexture = nullptr;
 	RepaintQueue.Reset();
 	ComputeOptions.Reset();
 	Radio.Reset();
@@ -525,7 +528,7 @@ void AAtlasTilePack::SetCompare(EAtlasCompare Mode)
 {
 	if (Compare == Mode) { return; }
 	Compare = Mode;
-	if (bNewCoverage) { UpdateDifference(); ApplyCoverage(); }
+	if (bNewCoverage) { UpdateDifference(); ApplyCoverage(); PaintShine(); }
 }
 
 bool AAtlasTilePack::CanCompute(const FString& SectorName) const
@@ -681,6 +684,7 @@ void AAtlasTilePack::OnComputed(const FAtlasRadioResult& Result, bool bChanged)
 			++CoverageVersion;
 			UpdateDifference();
 			ApplyCoverage();
+			PaintShine();   // the area of the cell has changed
 		}
 		else { ComputeError = TEXT("the computed grid does not match the map"); }
 	}
@@ -721,6 +725,85 @@ void AAtlasTilePack::CycleCoverageLayer()
 	// INDEX_NONE (-1) is "off": the next one is the first layer.
 	const int32 Next = Current + 1;
 	SetCoverageLayer(Coverage.Layers.IsValidIndex(Next) ? Coverage.Layers[Next].Id : FString());
+}
+
+bool AAtlasTilePack::ServerAt(const FVector& World, FString& Cell, FLinearColor& Color, AAtlasSite*& Site) const
+{
+	Cell.Reset();
+	Site = nullptr;
+	const FAtlasCoverage& In = ShownCoverage();
+	const FAtlasCoverageLayer* Best = In.Find(TEXT("best_server"));
+	double E, N;
+	WorldToLocalM(World, E, N);
+	uint8 Code = 0;
+	if (!Best || !In.CodeAt(*Best, E, N, Code)) { return false; }
+	const FAtlasCoverageEntry* Entry = Best->EntryFor(Code);
+	if (!Entry) { return false; }
+	Cell = Entry->Label;
+	Color = FLinearColor::FromSRGBColor(Entry->Color);
+	for (AAtlasSite* S : SiteActors)
+	{
+		if (IsValid(S) && S->Sectors.ContainsByPredicate([&Cell](const FAtlasSector& X) { return X.Name == Cell; })) { Site = S; break; }
+	}
+	return true;
+}
+
+void AAtlasTilePack::ShineSite(const AAtlasSite* Site, int32 Sector)
+{
+	if (!IsValid(Site)) { StopShine(); return; }
+	TArray<FString> Cells;
+	for (int32 i = 0; i < Site->Sectors.Num(); ++i) { if (Sector < 0 || i == Sector) { Cells.Add(Site->Sectors[i].Name); } }
+	ShineCells(Cells, Site->GetActorLocation());
+}
+
+void AAtlasTilePack::ShineCells(const TArray<FString>& Cells, const FVector& From)
+{
+	if (Cells == Shining) { return; }
+	Shining = Cells;
+	double E, N;
+	WorldToLocalM(From, E, N);
+	ShineFrom = FVector2D(E, N);
+	ShineTime = ShineLight = 0.f;
+	PaintShine();
+}
+
+void AAtlasTilePack::StopShine()
+{
+	Shining.Reset();   // StepShine puts the light out
+}
+
+void AAtlasTilePack::PaintShine()
+{
+	if (Shining.Num() == 0) { return; }
+	const FAtlasCoverage& In = ShownCoverage();
+	const TArray<uint8> Mask = In.Footprint(Shining);
+	UTexture2D* Tex = Mask.Num() > 0 ? UTexture2D::CreateTransient(In.Cols, In.Rows, PF_B8G8R8A8) : nullptr;
+	if (!Tex) { StopShine(); return; }
+	Tex->SRGB = true;   // like the default texture of the material: the values are encoded for it
+	Tex->AddressX = Tex->AddressY = TA_Clamp;
+	Tex->Filter = TF_Bilinear;
+	FColor Lut[256];
+	for (int32 i = 0; i < 256; ++i) { const float V = i / 255.f; Lut[i] = FLinearColor(V, V, V).ToFColorSRGB(); }
+	FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
+	FColor* To = static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+	for (int32 i = 0; i < Mask.Num(); ++i) { To[i] = Lut[Mask[i]]; }
+	Mip.BulkData.Unlock();
+	Tex->UpdateResource();
+	ShineTexture = Tex;
+	for (AAtlasGroundTile* G : GroundTiles) { if (IsValid(G)) { G->SetShine(Tex, In, ShineFrom, 0.f, ShineLight); } }
+	StepShine(0.f);
+}
+
+// A wave leaves the site, then the light breathes slowly.
+void AAtlasTilePack::StepShine(float DeltaSeconds)
+{
+	const bool bOn = Shining.Num() > 0;
+	if (!bOn && ShineLight <= 0.f) { return; }
+	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	ShineTime += Dt;
+	ShineLight = bOn ? FMath::Min(ShineLight + Dt * 3.f, 0.8f + 0.2f * FMath::Sin(ShineTime * 2.4f)) : FMath::Max(0.f, ShineLight - Dt * 3.f);
+	const float Radius = FMath::Min(300.f + 9000.f * ShineTime * ShineTime, 1.0e6f);
+	for (AAtlasGroundTile* G : GroundTiles) { if (IsValid(G)) { G->SetShine(nullptr, Coverage, ShineFrom, Radius, ShineLight); } }
 }
 
 FString AAtlasTilePack::CoverageTextAt(const FVector& World) const
@@ -1088,6 +1171,7 @@ void AAtlasTilePack::Tick(float DeltaSeconds)
 	// One file per frame keeps the application responsive while loading.
 	LoadNextFile();
 	RepaintSome();
+	StepShine(DeltaSeconds);
 }
 
 bool AAtlasTilePack::LoadNextFile()

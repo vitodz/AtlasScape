@@ -107,6 +107,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") bool ServedArea(const FString& SectorName, float& AreaKm2, float& MeanRsrpDbm) const;
 	// Layer shown now, or nullptr.
 	const FAtlasCoverageLayer* GetActiveCoverage() const;
+	// Cell that covers a place and its colour on the best server layer; Site stays null if it is not on the map. False: no service.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") bool ServerAt(const FVector& World, FString& Cell, FLinearColor& Color, AAtlasSite*& Site) const;
+	// The area served by a site (Sector = -1) or by one of its cells shines; the rest of the map does not change.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") void ShineSite(const AAtlasSite* Site, int32 Sector = -1);
+	void ShineCells(const TArray<FString>& Cells, const FVector& From);
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape|Coverage") void StopShine();
+	// Cells whose area shines; empty = none.
+	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") TArray<FString> GetShiningCells() const { return Shining; }
+	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") float GetShineLight() const { return ShineLight; }
 
 	// ---- new calculation when an antenna is turned or tilted (coverage/compute.json of the pack)
 	// True if the coverage of this sector can be computed again.
@@ -261,6 +270,13 @@ private:
 	void OnClutter(const TArray<uint8>& Bytes);
 	void OnCoverageIndex(const TArray<uint8>& Bytes);
 	void ApplyCoverage();
+	const FAtlasCoverage& ShownCoverage() const { return bNewCoverage && Compare == EAtlasCompare::Before ? BaseCoverage : Coverage; }
+	TArray<FString> Shining;
+	FVector2D ShineFrom = FVector2D::ZeroVector;   // start of the wave, metres in the pack
+	float ShineLight = 0.f, ShineTime = 0.f;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> ShineTexture;
+	void PaintShine();
+	void StepShine(float DeltaSeconds);
 	FAtlasCoverage Coverage;
 	FAtlasCoverage BaseCoverage;            // the one of the pack ("before")
 	FAtlasCoverageLayer DifferenceLayer;

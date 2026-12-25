@@ -59,6 +59,21 @@ void AAtlasGroundTile::ShowCoverage(const FAtlasCoverage& Coverage, const FAtlas
 	Mid->SetTextureParameterValue(TEXT("BaseMap"), Tex);
 }
 
+void AAtlasGroundTile::SetShine(UTexture2D* Map, const FAtlasCoverage& Coverage, const FVector2D& From, float RadiusM, float Light)
+{
+	UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(MapMaterial.Get());
+	if (!Mid) { return; }
+	if (Map)
+	{
+		Mid->SetTextureParameterValue(TEXT("ShineMap"), Map);
+		Mid->SetVectorParameterValue(TEXT("ShineTile"), FLinearColor(MinEastingM, MinNorthingM, SizeM));
+		Mid->SetVectorParameterValue(TEXT("ShineGrid"), FLinearColor(Coverage.MinE, Coverage.MinN + Coverage.Rows * Coverage.ResM, Coverage.Cols * Coverage.ResM));
+		Mid->SetScalarParameterValue(TEXT("ShineHeight"), Coverage.Rows * Coverage.ResM);
+	}
+	Mid->SetVectorParameterValue(TEXT("ShineFrom"), FLinearColor(From.X, From.Y, RadiusM));
+	Mid->SetScalarParameterValue(TEXT("ShineLight"), Light);
+}
+
 void AAtlasGroundTile::ApplyClutterLayer(int32 Code, bool bVisible, UMaterialInterface* Override)
 {
 	for (int32 i = 0; i < SectionClasses.Num(); ++i)

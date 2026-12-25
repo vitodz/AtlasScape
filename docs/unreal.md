@@ -53,9 +53,16 @@ Click **Play**. You should see:
 | Home | Overview |
 | C | Next coverage layer (RSRP, SINR, best server, handover zones, none) |
 | B | Show or hide the buildings |
-| Click a site or an antenna | Select the site or the cell |
+| Click a site or an antenna | Select the site or the cell; the area it covers shines |
+| Click the map | Show the site that covers the place; its area shines |
+| Click an empty place or the sky | The light stops |
 | V | Enter or leave the view from the antenna |
 | N | Next cell of the site |
+
+With a coverage layer on, the site and cell that cover the place are shown beside the mouse.
+If that site is out of view, an orange arrow at the edge of the screen points to it. Click the
+arrow: the camera steps back until the site is in view, still looking at the place. The light
+needs the included `M_AtlasTerrain` material; another terrain material works without it.
 
 The **Sites and cells** list on the right can also be used to choose. When you choose a
 cell, the camera takes the place of the antenna: at its height, with its azimuth and tilt.

@@ -53,6 +53,25 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") FString PointBestCell;
 	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") bool bPointBefore = false;    // PointBeforeDbm is known
 	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") float PointBeforeDbm = 0.f;
+	// Site and cell that cover the clicked place (the site is null if it is not on the map).
+	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") TObjectPtr<AAtlasSite> PointSite;
+	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") FString PointServer;
+	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") FLinearColor PointColor = FLinearColor::White;
+	// Same for the place under the mouse; empty while the camera flies or a button is held.
+	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") TObjectPtr<AAtlasSite> HoverSite;
+	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") FString HoverServer;
+	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") FLinearColor HoverColor = FLinearColor::White;
+	UPROPERTY(BlueprintReadOnly, Category = "AtlasScape") bool bHoverLabel = false;
+	// Site to show with the arrow and the place it covers: the clicked place wins over the mouse.
+	AAtlasSite* GetShownSite(FVector& Place) const;
+	// Steps back until that site is in view, looking at the place all the time.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void ShowPlaceAndSite();
+	// Foot and top of the mast on the screen, not under a panel, seen from a camera position with a field of view (degrees).
+	bool IsSiteInView(const AAtlasSite& Site, const FVector& Eye, const FRotator& Look, float Fov, float Margin) const;
+	// Mouse position used instead of the real one (for tests; negative: the real mouse).
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void SetTestMouse(FVector2D Screen) { TestMouse = Screen; }
+	bool GetMouse(FVector2D& Screen) const;
+
 	// Buildings answer to clicks in the antenna view only, unless this is set.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AtlasScape") bool bPickBuildingsOutside = false;
 	// A click at a screen position in the antenna view.
@@ -99,6 +118,9 @@ private:
 	int32 SeenCoverageVersion = 0;
 	bool bPointWaiting = false;   // the level of the cell was not ready
 	void UpdatePoint();
+	void ShinePoint();
+	FVector HoverPlace = FVector::ZeroVector;
+	FVector2D TestMouse = FVector2D(-1, -1);
 	void FollowCell();
 	AAtlasMapPawn* MapPawn() const;
 	void UpdateHover();

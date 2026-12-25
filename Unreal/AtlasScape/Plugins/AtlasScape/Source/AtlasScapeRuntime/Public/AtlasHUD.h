@@ -23,8 +23,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") bool ClickAt(FVector2D Mouse);
 	// Centre of the button with this text in the last frame (for tests).
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") bool FindButton(const FString& Text, FVector2D& Center) const;
+	// Panels and buttons of the last frame; Half = half size of a box around the position.
+	bool IsOnPanel(FVector2D Position, FVector2D Half) const;
+	bool IsOnArrow(FVector2D Position) const { return bArrow && ArrowBox.IsInside(Position); }
+	// Arrow towards the site that covers the place, when it is out of view: centre and direction (degrees, 0 = up, clockwise).
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") bool GetArrow(FVector2D& Center, float& Angle, FString& Text) const;
 
 private:
+	TArray<FBox2D> Cards;          // panels of this frame
+	FBox2D PointCard = FBox2D(ForceInit);   // figures of the clicked place
+	FBox2D ArrowBox = FBox2D(ForceInit);
+	FString ArrowText;
+	float ArrowAngle = 0.f;
+	bool bArrow = false;
+	void DrawHoverLabel(class AAtlasPlayerController& PC);
+	void DrawArrow(class AAtlasPlayerController& PC);
 	void DrawCoverageLegend(float X, float Y, const struct FAtlasCoverageLayer& Layer);
 	struct FButton { FBox2D Box; FString Text; TFunction<void()> Run; };
 	TArray<FButton> Buttons;

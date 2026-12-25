@@ -7,9 +7,11 @@
 #include "AtlasLandmark.h"
 #include "AtlasMapPawn.h"
 #include "AtlasTilePack.h"
+#include "CanvasItem.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "Engine/Texture2D.h"
 
 void AAtlasHUD::DrawPanel(float X, float Y, const TArray<FString>& Lines, const FLinearColor& Background)
 {
@@ -28,6 +30,7 @@ void AAtlasHUD::DrawPanel(float X, float Y, const TArray<FString>& Lines, const 
 	if (Y < 0) { Y = Canvas->ClipY - H - 2 * Pad + Y; }   // negative Y: from the bottom
 	if (X < 0) { X = Canvas->ClipX - W - 2 * Pad + X; }   // negative X: from the right
 	DrawRect(Background, X, Y, W + 2 * Pad, H + 2 * Pad);
+	Cards.Add(FBox2D(FVector2D(X, Y), FVector2D(X + W + 2 * Pad, Y + H + 2 * Pad)));
 	for (int32 i = 0; i < Lines.Num(); ++i)
 	{
 		DrawText(Lines[i], FLinearColor::White, X + Pad, Y + Pad + i * LineH, Font, TextScale);
@@ -58,6 +61,7 @@ void AAtlasHUD::DrawCoverageLegend(float X, float Y, const FAtlasCoverageLayer& 
 	for (int32 i = 0; i < Shown; ++i) { Measure(Entries[i]->Label, Swatch); }
 	const int32 Lines = Shown + 2 + (Entries.Num() > Shown ? 1 : 0);
 	DrawRect(FLinearColor(0.02f, 0.05f, 0.1f, 0.75f), X, Y, W + 2 * Pad, Lines * LineH + 2 * Pad);
+	Cards.Add(FBox2D(FVector2D(X, Y), FVector2D(X + W + 2 * Pad, Y + Lines * LineH + 2 * Pad)));
 	float Ly = Y + Pad;
 	DrawText(Layer.Label, FLinearColor::White, X + Pad, Ly, Font, TextScale);
 	for (int32 i = 0; i < Shown; ++i)
@@ -88,6 +92,99 @@ bool AAtlasHUD::FindButton(const FString& Text, FVector2D& Center) const
 	const FButton* B = Buttons.FindByPredicate([&Text](const FButton& X) { return X.Run && X.Text == Text; });
 	if (B) { Center = B->Box.GetCenter(); }
 	return B != nullptr;
+}
+
+bool AAtlasHUD::IsOnPanel(FVector2D Position, FVector2D Half) const
+{
+	const FBox2D Box(Position - Half, Position + Half);
+	return Cards.ContainsByPredicate([&Box](const FBox2D& C) { return C.Intersect(Box); });
+}
+
+bool AAtlasHUD::GetArrow(FVector2D& Center, float& Angle, FString& Text) const
+{
+	Center = bArrow ? ArrowBox.GetCenter() : FVector2D::ZeroVector;
+	Angle = ArrowAngle;
+	Text = ArrowText;
+	return bArrow;
+}
+
+static FString ShowDistance(const FVector& A, const FVector& B)
+{
+	const double M = FVector::Dist2D(A, B) / 100.0;
+	return M < 1000.0 ? FString::Printf(TEXT("%.0f m"), M) : FString::Printf(TEXT("%.1f km"), M / 1000.0);
+}
+
+// Under the mouse: the site and the cell that cover the place.
+void AAtlasHUD::DrawHoverLabel(AAtlasPlayerController& PC)
+{
+	FVector2D Mouse;
+	if (!PC.bHoverLabel || !PC.GetMouse(Mouse)) { return; }
+	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
+	const FString Text = IsValid(PC.HoverSite) ? FString::Printf(TEXT("%s   cell %s"), *PC.HoverSite->SiteId, *PC.HoverServer) : PC.HoverServer;
+	float W = 0, H = 0;
+	GetTextSize(Text, W, H, Font, TextScale);
+	const float Bw = W + H + 20.f, Bh = H + 8.f;
+	const float X = FMath::Min(static_cast<float>(Mouse.X) + 16.f, Canvas->ClipX - Bw - 6.f), Y = Mouse.Y + 22.f + Bh > Canvas->ClipY ? Mouse.Y - Bh - 10.f : Mouse.Y + 22.f;
+	DrawRect(FLinearColor(0.02f, 0.05f, 0.1f, 0.9f), X, Y, Bw, Bh);
+	DrawRect(FLinearColor::White, X + 6.f, Y + 4.f, H, H);
+	DrawRect(PC.HoverColor, X + 7.f, Y + 5.f, H - 2.f, H - 2.f);
+	DrawText(Text, FLinearColor::White, X + H + 13.f, Y + 4.f, Font, TextScale);
+}
+
+// At the edge of the screen, towards the site that covers the place when it is out of view.
+void AAtlasHUD::DrawArrow(AAtlasPlayerController& PC)
+{
+	bArrow = false;
+	FVector Place;
+	AAtlasSite* Site = PC.GetShownSite(Place);
+	const AAtlasMapPawn* Pawn = Cast<AAtlasMapPawn>(PC.GetPawn());
+	if (!Site || !Pawn || Pawn->IsFlying() || !PC.PlayerCameraManager || (PC.IsAntennaView() && PC.SelectedSite == Site)) { return; }
+	const FVector Eye = PC.PlayerCameraManager->GetCameraLocation();
+	const FRotator Look = PC.PlayerCameraManager->GetCameraRotation();
+	if (PC.IsSiteInView(*Site, Eye, Look, PC.PlayerCameraManager->GetFOVAngle(), 4.f)) { return; }
+
+	const FVector V = Look.UnrotateVector(Site->GetAntennaWorld() - Eye);
+	const double Flat = FMath::Sqrt(V.Y * V.Y + V.Z * V.Z);
+	const FVector2D Dir = Flat > 100.0 ? FVector2D(V.Y / Flat, -V.Z / Flat) : FVector2D(0, 1);
+	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
+	ArrowText = FString::Printf(TEXT("%s   %s"), *Site->SiteId, *ShowDistance(Site->GetActorLocation(), Place));
+	float W = 0, H = 0;
+	GetTextSize(ArrowText, W, H, Font, TextScale);
+	const float Icon = H + 8.f;
+	const FVector2D Half((W + Icon + 30.f) / 2, H / 2 + 10.f), Middle(Canvas->ClipX / 2, Canvas->ClipY / 2), Room = Half + FVector2D(8, 8);
+	// As near the edge as the panels allow; if they fill that side, the nearest free direction.
+	FVector2D At = FVector2D::ZeroVector;
+	bool bFound = false;
+	for (int32 i = 0; i < 36 && !bFound; ++i)
+	{
+		const FVector2D U = Dir.GetRotated((i % 2 ? 1 : -1) * ((i + 1) / 2) * 10.0);
+		const double Edge = FMath::Min((Middle.X - Room.X) / FMath::Max(1e-6, FMath::Abs(U.X)), (Middle.Y - Room.Y) / FMath::Max(1e-6, FMath::Abs(U.Y)));
+		if (i == 0) { At = Middle + U * Edge; }
+		for (double T = Edge; T > Edge * 0.3; T -= 6.0)
+		{
+			const FVector2D Try = Middle + U * T;
+			if (!IsOnPanel(Try, Room) && !(PointCard.bIsValid && PointCard.Intersect(FBox2D(Try - Room, Try + Room)))) { At = Middle + U * T; bFound = true; break; }
+		}
+	}
+	bArrow = true;
+	ArrowBox = FBox2D(At - Half, At + Half);
+	ArrowAngle = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Dir.X, -Dir.Y)));
+	const FVector2D Min = ArrowBox.Min, Size = Half * 2;
+	DrawRect(FLinearColor::White, Min.X - 2, Min.Y - 2, Size.X + 4, Size.Y + 4);
+	DrawRect(FLinearColor(1.f, 0.36f, 0.05f, 1.f), Min.X, Min.Y, Size.X, Size.Y);
+	const FVector2D C(Min.X + 12.f + Icon / 2, At.Y), Side(-Dir.Y, Dir.X);
+	const double R = Icon * 0.55;
+	const FVector2D Tip = C + Dir * R, Notch = C - Dir * R * 0.4;
+	const UTexture2D* White = Canvas->DefaultTexture;
+	for (const double S : {-1.0, 1.0})
+	{
+		FCanvasTriangleItem Triangle(Tip, C - Dir * R + Side * (S * R * 0.75), Notch, White->GetResource());
+		Triangle.SetColor(FLinearColor::White);
+		Canvas->DrawItem(Triangle);
+	}
+	DrawText(ArrowText, FLinearColor::White, Min.X + Icon + 20.f, At.Y - H / 2, Font, TextScale);
+	TWeakObjectPtr<AAtlasPlayerController> Weak(&PC);
+	Buttons.Add({ArrowBox, TEXT("arrow"), [Weak]() { if (Weak.IsValid()) { Weak->ShowPlaceAndSite(); } }});
 }
 
 float AAtlasHUD::LineHeight() const
@@ -157,6 +254,7 @@ void AAtlasHUD::DrawPicker(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 	const FBox2D Panel(FVector2D(X, Top), FVector2D(X + W, Y + Pad));
 	DrawRect(FLinearColor(0.02f, 0.05f, 0.1f, 0.75f), X, Top, W, Y + Pad - Top);
 	Buttons.Add({Panel, FString(), nullptr});   // clicks on the panel do not reach the map
+	Cards.Add(Panel);
 
 	TWeakObjectPtr<AAtlasPlayerController> WeakPC(&PC);
 	float Ry = Top + Pad;
@@ -209,7 +307,7 @@ void AAtlasHUD::DrawPoint(AAtlasPlayerController& PC)
 {
 	const FAtlasSector* S = PC.GetSelectedCell();
 	FVector2D P;
-	if (!PC.bPoint || !S || !PC.ProjectWorldLocationToScreen(PC.PointWorld, P)) { return; }
+	if (!PC.bPoint || !PC.ProjectWorldLocationToScreen(PC.PointWorld, P)) { return; }
 	const FLinearColor Accent(1.f, 0.36f, 0.05f, 1.f);
 	for (int32 i = 0; i < 24; ++i)
 	{
@@ -219,20 +317,36 @@ void AAtlasHUD::DrawPoint(AAtlasPlayerController& PC)
 	DrawRect(Accent, P.X - 2, P.Y - 2, 4, 4);
 
 	TArray<FString> Lines;
-	if (PC.bPointCell) { Lines.Add(FString::Printf(TEXT("%s: predicted RSRP %.1f dBm"), *S->Name, PC.PointCellDbm)); }
+	const FString Away = IsValid(PC.PointSite) ? ShowDistance(PC.PointSite->GetActorLocation(), PC.PointWorld) : FString();
+	if (!S)
+	{
+		// No cell selected: only who covers the place.
+		if (PC.PointServer.IsEmpty()) { Lines.Add(TEXT("No service computed here")); }
+		else
+		{
+			Lines.Add(FString::Printf(TEXT("%s covers this place"), IsValid(PC.PointSite) ? *PC.PointSite->SiteId : *PC.PointServer));
+			if (IsValid(PC.PointSite)) { Lines.Add(FString::Printf(TEXT("Cell %s   site at %s"), *PC.PointServer, *Away)); }
+		}
+		Lines.Add(TEXT("Select a cell to read the level"));
+	}
+	else if (PC.bPointCell) { Lines.Add(FString::Printf(TEXT("%s: predicted RSRP %.1f dBm"), *S->Name, PC.PointCellDbm)); }
 	else if (PC.GetTilePack() && PC.GetTilePack()->IsComputing()) { Lines.Add(S->Name + TEXT(": computing...")); }
 	else { Lines.Add(S->Name + TEXT(": RSRP not computed here")); }
-	if (!PC.bPointMap) { Lines.Add(TEXT("Map: no service computed here")); }
+	if (!S) {}
+	else if (!PC.bPointMap) { Lines.Add(TEXT("Map: no service computed here")); }
 	else
 	{
 		if (PC.PointBestCell == S->Name) { Lines.Add(TEXT("This is the best cell here")); }
-		else { Lines.Add(FString::Printf(TEXT("Best cell %s: %.1f dBm"), *PC.PointBestCell, PC.PointBestDbm)); }
+		else { Lines.Add(FString::Printf(TEXT("Best cell %s: %.1f dBm"), *PC.PointBestCell, PC.PointBestDbm) + (Away.IsEmpty() ? FString() : FString::Printf(TEXT(", %s away"), *Away))); }
 		if (PC.bPointBefore) { Lines.Add(FString::Printf(TEXT("Map before %.1f -> after %.1f dBm"), PC.PointBeforeDbm, PC.PointBestDbm)); }
 		Lines.Add(FString::Printf(TEXT("SINR %.1f dB"), PC.PointSinrDb));
 	}
-	const FVector D = PC.PointWorld - PC.SelectedSite->GetAntennaWorld();
-	const double Az = FMath::RadiansToDegrees(FMath::Atan2(D.X, -D.Y));
-	Lines.Add(FString::Printf(TEXT("Distance %.0f m   azimuth offset %+.0f"), FVector2D(D.X, D.Y).Size() / 100.0, FMath::FindDeltaAngleDegrees(static_cast<double>(S->AzimuthDeg), Az)));
+	if (S)
+	{
+		const FVector D = PC.PointWorld - PC.SelectedSite->GetAntennaWorld();
+		const double Az = FMath::RadiansToDegrees(FMath::Atan2(D.X, -D.Y));
+		Lines.Add(FString::Printf(TEXT("Distance %.0f m   azimuth offset %+.0f"), FVector2D(D.X, D.Y).Size() / 100.0, FMath::FindDeltaAngleDegrees(static_cast<double>(S->AzimuthDeg), Az)));
+	}
 
 	// Beside the point, always inside the screen.
 	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
@@ -342,6 +456,7 @@ void AAtlasHUD::DrawAntennaBar(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 	const float H = Lines.Num() * (Lh + 2.f) + Rows.Num() * Row + 4.f, X = (Canvas->ClipX - W) / 2;
 	float Y = Canvas->ClipY - H - Pad - 40.f;
 	Buttons.Add({FBox2D(FVector2D(X - Pad, Y - Pad), FVector2D(X + W + Pad, Y + H + Pad)), FString(), nullptr});
+	Cards.Add(Buttons.Last().Box);
 	DrawRect(FLinearColor(0.02f, 0.05f, 0.1f, 0.8f), X - Pad, Y - Pad, W + 2 * Pad, H + 2 * Pad);
 	for (const FString& L : Lines) { DrawText(L, FLinearColor::White, X + (W - Width(L)) / 2, Y, Font, TextScale); Y += Lh + 2.f; }
 	Y += 6.f;
@@ -381,6 +496,7 @@ void AAtlasHUD::DrawHUD()
 {
 	Super::DrawHUD();
 	Buttons.Reset();
+	Cards.Reset();
 	AAtlasPlayerController* PC = Cast<AAtlasPlayerController>(GetOwningPlayerController());
 	AAtlasTilePack* Pack = PC ? PC->GetTilePack() : nullptr;
 	const FLinearColor Dark(0.02f, 0.05f, 0.1f, 0.75f);
@@ -527,11 +643,14 @@ void AAtlasHUD::DrawHUD()
 	// Help and attribution
 	TArray<FString> Help = {TEXT("Left drag: move   Right drag: rotate   Wheel: zoom   Click a site or an antenna: select   Home: overview")};
 	if (Pack && Pack->HasCoverage()) { Help.Add(TEXT("C: next coverage layer   B: show or hide buildings")); }
-	if (Pack && Pack->GetSites().Num() > 0) { Help.Add(bAntenna ? TEXT("V: leave the view   N: next cell   Click the ground or a building: predicted RSRP") : PC && PC->GetSelectedCell() ? TEXT("V: view from the antenna   N: next cell   Click the ground or a building: predicted RSRP") : TEXT("V: view from the antenna   N: next cell")); }
+	if (Pack && Pack->GetSites().Num() > 0) { Help.Add(bAntenna ? TEXT("V: leave the view   N: next cell   Click the ground or a building: predicted RSRP") : PC && PC->GetSelectedCell() ? TEXT("V: view from the antenna   N: next cell   Click the ground or a building: predicted RSRP") : TEXT("Click the map: the site that covers the place shines   Click an empty place: the light stops")); }
 	if (Pack && !Pack->GetAttribution().IsEmpty()) { Help.Add(Pack->GetAttribution()); }
 	DrawPanel(-12, 12, Help, FLinearColor(0.02f, 0.05f, 0.1f, 0.55f));
 	if (PC && Pack && Pack->IsLoaded()) { DrawPicker(*PC, *Pack); }
 	if (bAntenna) { DrawLobe(*PC); }
-	if (PC) { DrawPoint(*PC); }
 	if (PC && Pack && Pack->IsLoaded()) { DrawAntennaBar(*PC, *Pack); }
+	const int32 Panels = Cards.Num();
+	if (PC) { DrawPoint(*PC); }
+	PointCard = Cards.Num() > Panels ? Cards.Pop() : FBox2D(ForceInit);   // moves with the place
+	if (PC && Pack && Pack->IsLoaded()) { DrawArrow(*PC); DrawHoverLabel(*PC); }
 }

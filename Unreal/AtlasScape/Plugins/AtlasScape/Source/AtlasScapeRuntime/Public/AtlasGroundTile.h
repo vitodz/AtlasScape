@@ -42,6 +42,8 @@ public:
 	TArray<uint8> MapPng;
 	// Paints a coverage layer over the map texture; Layer = nullptr: plain map.
 	void ShowCoverage(const FAtlasCoverage& Coverage, const FAtlasCoverageLayer* Layer, float Opacity);
+	// Area that shines (parameters of the ground material). Map = nullptr: only the light and the wave change.
+	void SetShine(UTexture2D* Map, const FAtlasCoverage& Coverage, const FVector2D& From, float RadiusM, float Light);
 
 private:
 	UPROPERTY(VisibleAnywhere, Category = "AtlasScape") TObjectPtr<UProceduralMeshComponent> Mesh;

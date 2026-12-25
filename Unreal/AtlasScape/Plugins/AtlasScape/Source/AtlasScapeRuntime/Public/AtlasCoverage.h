@@ -43,6 +43,8 @@ struct FAtlasCoverage
 	// Area (km2) where the layer is at least Value.
 	double AreaAbove(const FAtlasCoverageLayer& Layer, double Value) const;
 	const FAtlasCoverageLayer* Find(const FString& Id) const;
+	// Area served by some cells (best server): 0..255 on the grid, softened over 5 cells; empty if they serve nothing.
+	TArray<uint8> Footprint(const TArray<FString>& Cells) const;
 	// False outside the grid.
 	bool CodeAt(const FAtlasCoverageLayer& Layer, double E, double N, uint8& OutCode) const;
 	// Blends a layer over a north-up square image of the ground (BGRA).

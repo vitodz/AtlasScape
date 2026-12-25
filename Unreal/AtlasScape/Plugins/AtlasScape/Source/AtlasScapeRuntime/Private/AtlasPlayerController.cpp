@@ -8,8 +8,10 @@
 #include "AtlasSite.h"
 #include "AtlasTilePack.h"
 #include "Camera/CameraComponent.h"
+#include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
 #include "InputCoreTypes.h"
+#include "SceneView.h"
 
 AAtlasPlayerController::AAtlasPlayerController()
 {
@@ -91,6 +93,7 @@ void AAtlasPlayerController::SelectSite(AAtlasSite* Site)
 		return;
 	}
 	ClearPoint();   // the level belongs to the cell
+	if (GetTilePack()) { TilePack->ShineSite(Site); }   // no site: the light goes out
 	SelectedSector = INDEX_NONE;
 	if (SelectedSite) { SelectedSite->SetSelectedSector(INDEX_NONE); }
 	if (SelectedSite == Site && !Site) { return; }
@@ -131,6 +134,7 @@ void AAtlasPlayerController::SelectSector(AAtlasSite* Site, int32 Index)
 	Site->SetSelectedSector(Index);
 	const FAtlasSector& S = Site->Sectors[Index];
 	bServedKnown = GetTilePack() && TilePack->ServedArea(S.Name, ServedKm2, ServedRsrpDbm);
+	if (TilePack) { TilePack->ShineSite(Site, Index); }
 	if (TilePack && TilePack->CanCompute(S.Name)) { TilePack->PrepareCompute(); }
 	UpdatePoint();
 	// Choosing a cell puts the camera in place of its antenna: real height, azimuth and tilt.
@@ -237,6 +241,8 @@ void AAtlasPlayerController::SetAntennaView(bool bOn)
 void AAtlasPlayerController::ClearPoint()
 {
 	bPoint = bPointCell = bPointMap = bPointBefore = bPointWaiting = false;
+	PointSite = nullptr;
+	PointServer.Reset();
 }
 
 void AAtlasPlayerController::ClickMap(FVector2D Screen)
@@ -264,20 +270,20 @@ void AAtlasPlayerController::ClickMap(FVector2D Screen)
 		if (!bPoint) { SelectSite(nullptr); }
 		return;
 	}
-	if (AAtlasLandmark* Landmark = Cast<AAtlasLandmark>(Hit.GetActor())) { SelectLandmark(Landmark); return; }
+	if (MapPawn() && MapPawn()->IsFlying()) { return; }
 	AAtlasBuildingTile* Tile = bPickBuildingsOutside ? Cast<AAtlasBuildingTile>(Hit.GetActor()) : nullptr;
 	const int32 Building = Tile ? Tile->FindBuildingAt(Hit.ImpactPoint, Hit.FaceIndex) : INDEX_NONE;
 	if (Building != INDEX_NONE) { SelectBuilding(Tile, Building); return; }
+	// The site that covers the place shines. An empty place or the sky: the light goes out.
 	SelectSite(nullptr);
-	SelectBuilding(nullptr, INDEX_NONE);
-	SelectLandmark(nullptr);
+	ReadLevelAt(Screen);
 }
 
 void AAtlasPlayerController::ReadLevelAt(FVector2D Screen)
 {
 	const AAtlasMapPawn* P = MapPawn();
 	FVector Origin, Dir, Ground;
-	if (!P || !GetSelectedCell() || P->IsFlying() || !GetTilePack() || !DeprojectScreenPositionToWorld(Screen.X, Screen.Y, Origin, Dir)) { return; }
+	if (!P || P->IsFlying() || !GetTilePack() || !DeprojectScreenPositionToWorld(Screen.X, Screen.Y, Origin, Dir)) { return; }
 	const bool bGround = TilePack->RaycastTerrain(Origin, Dir, Ground);
 	// Building or landmark in front of the ground. The sites are ignored: their masts are drawn enlarged.
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(AtlasPickInView), true);
@@ -295,18 +301,31 @@ void AAtlasPlayerController::ReadLevelAt(FVector2D Screen)
 		if (Tile) { Building = Tile->FindBuildingAt(Hit.ImpactPoint, Hit.FaceIndex); }
 	}
 	const bool bBuilding = Tile && Building != INDEX_NONE;
-	SelectBuilding(bBuilding ? Tile : nullptr, Building);
+	SelectBuilding(bBuilding && GetSelectedCell() ? Tile : nullptr, Building);
 	SelectLandmark(Landmark);
 	ClearPoint();
-	if (!bBuilding && !Landmark && !bGround) { return; }   // the sky
+	if (!bBuilding && !Landmark && !bGround) { TilePack->StopShine(); return; }   // the sky
 	bPoint = true;
 	PointWorld = bBuilding || Landmark ? FVector(Hit.ImpactPoint) : Ground;
 	UpdatePoint();
+	ShinePoint();
+}
+
+void AAtlasPlayerController::ShinePoint()
+{
+	const FAtlasSector* S = GetSelectedCell();
+	if (PointServer.IsEmpty()) { TilePack->StopShine(); }
+	else if (S && S->Name == PointServer) { TilePack->ShineSite(SelectedSite, SelectedSector); }
+	else if (PointSite) { TilePack->ShineSite(PointSite); }
+	else { TilePack->ShineCells({PointServer}, PointWorld); }
 }
 
 void AAtlasPlayerController::UpdatePoint()
 {
 	if (!bPoint || !GetTilePack()) { return; }
+	AAtlasSite* Server = nullptr;
+	TilePack->ServerAt(PointWorld, PointServer, PointColor, Server);
+	PointSite = Server;
 	float Unused = 0;
 	FString Name;
 	bPointMap = TilePack->LevelsAt(PointWorld, false, PointBestDbm, PointSinrDb, PointBestCell);
@@ -314,6 +333,88 @@ void AAtlasPlayerController::UpdatePoint()
 	const FAtlasSector* S = GetSelectedCell();
 	bPointCell = S && TilePack->CellRsrpAt(S->Name, PointWorld, PointCellDbm);
 	bPointWaiting = S && !bPointCell && TilePack->IsComputing();
+}
+
+AAtlasSite* AAtlasPlayerController::GetShownSite(FVector& Place) const
+{
+	const bool bClicked = bPoint && IsValid(PointSite);
+	Place = bClicked ? PointWorld : HoverPlace;
+	return bClicked ? PointSite.Get() : IsValid(HoverSite) ? HoverSite.Get() : nullptr;
+}
+
+bool AAtlasPlayerController::IsSiteInView(const AAtlasSite& Site, const FVector& Eye, const FRotator& Look, float Fov, float Margin) const
+{
+	// Scale of the current projection, brought to the wanted field of view.
+	const ULocalPlayer* Local = GetLocalPlayer();
+	FSceneViewProjectionData View;
+	int32 Vx = 0, Vy = 0;
+	GetViewportSize(Vx, Vy);
+	if (!PlayerCameraManager || !Local || !Local->ViewportClient || Vx <= 0 || !Local->GetProjectionData(Local->ViewportClient->Viewport, View)) { return false; }
+	const double Zoom = FMath::Tan(FMath::DegreesToRadians(PlayerCameraManager->GetFOVAngle() / 2)) / FMath::Tan(FMath::DegreesToRadians(Fov / 2));
+	const double Kx = View.ProjectionMatrix.M[0][0] * Zoom, Ky = View.ProjectionMatrix.M[1][1] * Zoom;
+	const AAtlasHUD* Hud = Cast<AAtlasHUD>(GetHUD());
+	for (const double Up : {0.0, Site.MastHeightM * 100.0 * Site.ScaleFrom(Eye)})
+	{
+		const FVector V = Look.UnrotateVector(Site.GetActorLocation() + FVector(0, 0, Up) - Eye);
+		if (V.X <= 1.0) { return false; }
+		const FVector2D P(Vx * 0.5 * (1 + V.Y / V.X * Kx), Vy * 0.5 * (1 - V.Z / V.X * Ky));
+		if (P.X < Margin || P.Y < Margin || P.X > Vx - Margin || P.Y > Vy - Margin || (Hud && Hud->IsOnPanel(P, FVector2D(Margin, Margin)))) { return false; }
+	}
+	return true;
+}
+
+void AAtlasPlayerController::ShowPlaceAndSite()
+{
+	AAtlasMapPawn* P = MapPawn();
+	FVector Place;
+	AAtlasSite* Site = GetShownSite(Place);
+	if (!P || !Site || !GetTilePack() || P->IsFlying()) { return; }
+	const FTransform Start = P->GetActorTransform();
+	const float StartFov = P->Camera->FieldOfView;
+	const FVector Back = Start.GetLocation() - Place;
+	const float Yaw = AAtlasMapPawn::HeadingTo(Start.GetLocation(), Place);
+	const float Down = FMath::Clamp(static_cast<float>(FMath::RadiansToDegrees(FMath::Asin(Back.Z / FMath::Max(Back.Size(), 1.0)))), 25.f, 75.f);
+	const double From = FMath::Clamp(Back.Size(), 30000.0, P->MaxDistance);
+
+	double Best = TNumericLimits<double>::Max(), Distance = P->MaxDistance;
+	float BestYaw = Yaw, BestPitch = -80.f;
+	bool bFound = false;
+	for (const float Turn : {0.f, 40.f, -40.f, 80.f, -80.f, 130.f, -130.f, 180.f})   // turns around the place only if it has to
+	{
+		if (bFound) { break; }
+		for (float Pitch = Down; Pitch <= 80.f; Pitch += 8.f)
+		{
+			for (double D = From; D <= P->MaxDistance; D *= 1.06)
+			{
+				const double Cost = D * (1.0 + FMath::DegreesToRadians(Pitch - Down));
+				if (Cost >= Best) { break; }
+				const FRotator Look(-Pitch, Yaw + Turn, 0.f);
+				const FVector Eye = Place - Look.Vector() * D;
+				double Ground = 0;
+				if (TilePack->GroundAltitudeAt(Eye, Ground) && Eye.Z < TilePack->GetActorLocation().Z + (Ground + 60.0) * 100.0) { continue; }
+				if (!IsSiteInView(*Site, Eye, Look, 50.f, 50.f)) { continue; }
+				Best = Cost;
+				Distance = D;
+				BestYaw = Look.Yaw;
+				BestPitch = Look.Pitch;
+				bFound = true;
+				break;
+			}
+		}
+	}
+	const bool bFromAntenna = P->bAntennaView;
+	if (bFromAntenna) { SetAntennaView(false); }
+	bPoint = true;   // the place under the mouse is kept, like a click
+	PointWorld = Place;
+	UpdatePoint();
+	ShinePoint();
+	if (!bFromAntenna) { P->FlyTo(Place, Distance, BestYaw, BestPitch, 1.8f); return; }
+	P->StopFlying();
+	P->Target = Place;
+	P->Distance = Distance;
+	P->Yaw = BestYaw;
+	P->Pitch = BestPitch;
+	P->GlideFrom(Start, StartFov);
 }
 
 void AAtlasPlayerController::RecenterAntennaView()
@@ -459,17 +560,38 @@ void AAtlasPlayerController::PlayerTick(float DeltaTime)
 	UpdateHover();
 }
 
+bool AAtlasPlayerController::GetMouse(FVector2D& Screen) const
+{
+	if (TestMouse.X >= 0) { Screen = TestMouse; return true; }
+	float X = 0, Y = 0;
+	if (!GetMousePosition(X, Y)) { return false; }
+	Screen = FVector2D(X, Y);
+	return true;
+}
+
 void AAtlasPlayerController::UpdateHover()
 {
-	bHoverValid = false;
+	bHoverValid = bHoverLabel = false;
 	AAtlasTilePack* Pack = GetTilePack();
-	if (!Pack || !Pack->IsLoaded()) { return; }
+	const AAtlasMapPawn* P = MapPawn();
+	FVector2D Mouse(-1, -1);
+	const bool bMouse = GetMouse(Mouse);
+	const AAtlasHUD* Hud = Cast<AAtlasHUD>(GetHUD());
+	const bool bOnArrow = Hud && Hud->IsOnArrow(Mouse);   // going to the arrow must not make it disappear
+	if (!bOnArrow) { HoverSite = nullptr; HoverServer.Reset(); }
+	if (!Pack || !Pack->IsLoaded() || !bMouse) { return; }
 	FVector Origin, Dir, Hit;
-	if (!DeprojectMousePositionToWorld(Origin, Dir) || !Pack->RaycastTerrain(Origin, Dir, Hit)) { return; }
+	if (!DeprojectScreenPositionToWorld(Mouse.X, Mouse.Y, Origin, Dir) || !Pack->RaycastTerrain(Origin, Dir, Hit)) { return; }
 	HoverWorld = Hit;
 	Pack->WorldToGeo(Hit, HoverLatitude, HoverLongitude, HoverAltitudeM);
 	Pack->WorldToUtm(Hit, HoverEasting, HoverNorthing);
 	HoverClutter = Pack->ClutterAt(Hit);
 	HoverCoverage = Pack->CoverageTextAt(Hit);
 	bHoverValid = true;
+	const bool bBusy = !P || P->IsFlying() || IsInputKeyDown(EKeys::LeftMouseButton) || IsInputKeyDown(EKeys::RightMouseButton);
+	if (bOnArrow || bBusy || !Pack->GetActiveCoverage() || (Hud && Hud->IsOnPanel(Mouse, FVector2D::ZeroVector))) { return; }
+	AAtlasSite* Server = nullptr;
+	bHoverLabel = Pack->ServerAt(Hit, HoverServer, HoverColor, Server);
+	HoverSite = Server;
+	HoverPlace = Hit;
 }

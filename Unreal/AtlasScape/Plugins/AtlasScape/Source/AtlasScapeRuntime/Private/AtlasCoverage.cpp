@@ -172,6 +172,36 @@ const FAtlasCoverageLayer* FAtlasCoverage::Find(const FString& Id) const
 	return Id.IsEmpty() ? nullptr : Layers.FindByPredicate([&Id](const FAtlasCoverageLayer& L) { return L.Id == Id && L.Codes.Num() > 0; });
 }
 
+TArray<uint8> FAtlasCoverage::Footprint(const TArray<FString>& Cells) const
+{
+	const FAtlasCoverageLayer* Best = Find(TEXT("best_server"));
+	if (!Best || Best->Codes.Num() != Cols * Rows) { return {}; }
+	bool Pick[256] = {};
+	for (int32 i = 0; i < FMath::Min(Best->Entries.Num(), 255); ++i) { Pick[i + 1] = Cells.Contains(Best->Entries[i].Label); }
+	TArray<uint8> Out;
+	Out.SetNumUninitialized(Cols * Rows);
+	bool bAny = false;
+	for (int32 i = 0; i < Out.Num(); ++i) { Out[i] = Pick[Best->Codes[i]] ? 255 : 0; bAny |= Out[i] != 0; }
+	if (!bAny) { return {}; }
+	// Smooth border, and single points do not each get their own: mean of 5 cells along the rows, then the columns.
+	auto Blur = [&Out](int32 Lines, int32 Length, int32 Step, int32 Jump)
+	{
+		const TArray<uint8> From = Out;
+		for (int32 k = 0; k < Lines; ++k)
+		{
+			for (int32 i = 0; i < Length; ++i)
+			{
+				int32 Sum = 0;
+				for (int32 d = -2; d <= 2; ++d) { Sum += From[k * Jump + FMath::Clamp(i + d, 0, Length - 1) * Step]; }
+				Out[k * Jump + i * Step] = static_cast<uint8>((Sum + 2) / 5);
+			}
+		}
+	};
+	Blur(Rows, Cols, 1, Cols);
+	Blur(Cols, Rows, Cols, 1);
+	return Out;
+}
+
 bool FAtlasCoverage::CodeAt(const FAtlasCoverageLayer& Layer, double E, double N, uint8& OutCode) const
 {
 	const int32 C = FMath::FloorToInt32((E - MinE) / ResM);
