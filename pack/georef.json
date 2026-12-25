@@ -398,5 +398,6 @@
   ],
   "name": "Tlemcen",
   "demo_sites": true,
-  "coverage": "coverage/coverage.json"
+  "coverage": "coverage/coverage.json",
+  "roads_file": "roads.json"
 }

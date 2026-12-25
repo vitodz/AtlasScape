@@ -8,6 +8,7 @@ derived from third-party open data and keep their own terms:
 |---|---|---|
 | Terrain elevation | Copernicus DEM GLO-30 (ESA / Airbus) | Copernicus DEM licence, attribution required |
 | Land cover (clutter, base map) | ESA WorldCover 2021 v200 | CC BY 4.0 |
+| Roads and railways (`roads.json`) | Overture Maps Foundation: OpenStreetMap contributors | ODbL 1.0 |
 | Building footprints | Overture Maps Foundation: OpenStreetMap contributors, Microsoft ML Buildings, Google Open Buildings | ODbL 1.0 |
 
 (c) OpenStreetMap contributors, https://www.openstreetmap.org/copyright
