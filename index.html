@@ -88,7 +88,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sky);outline-of
 #drive h2{font:600 15px/1.2 Outfit,Inter,sans-serif;margin:0 32px 4px 0}
 #drive p{margin:0}
 #drive .x{position:absolute;right:6px;top:4px;width:36px;min-height:36px;margin:0;background:none;color:var(--ink);font-size:20px}
-#dNow{font-variant-numeric:tabular-nums;min-height:38px}
+#dNow{font-variant-numeric:tabular-nums;min-height:57px}
+#dNow i,#drive summary i{font-style:normal;opacity:.8}
+#drive summary{cursor:pointer;line-height:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #dNow b{font-size:15px}
 #dGraph{display:block;width:100%;height:84px;margin:4px 0;cursor:pointer;touch-action:none}
 #dGraph text{font:10px Inter,sans-serif;fill:var(--ink);opacity:.75}
@@ -198,11 +200,15 @@ body.lay #hud,body.lay #info,body.sel #hud,body.lay #drive{display:none!importan
   <label>Tilt <input type="range" id="povTi" min="-60" max="85" step="0.5"><b id="povT"></b></label>
   <button id="povC">Recentre</button><button id="povX">Leave the view</button>
   <p class="note hint">Click the ground or a building: predicted RSRP</p></div></div>
-<section id="drive" class="card" aria-label="Simulated drive test" hidden><button class="x" id="dX" aria-label="Close the drive test">×</button>
-  <h2>Simulated drive test</h2><p id="dMsg" aria-live="polite"></p>
+<section id="drive" class="card" aria-label="Simulated drive test, idle mode" hidden><button class="x" id="dX" aria-label="Close the drive test">×</button>
+  <h2>Simulated drive test · idle mode</h2><p id="dMsg" aria-live="polite"></p>
   <div id="dRes" hidden><p id="dNow"></p>
     <svg id="dGraph" viewBox="0 0 600 84" preserveAspectRatio="none" role="img" aria-label="Predicted RSRP along the route"></svg>
-    <p id="dSum"></p></div>
+    <details id="dSumD" open><summary>Whole route</summary><p id="dSum"></p></details></div>
+  <details id="dSet"><summary>Idle mode <i id="dSetT"></i></summary><div class="row">
+    <label>Qrxlevmin <select id="dMin"><option value="-110">−110 dBm</option><option value="-115">−115 dBm</option><option value="-120" selected>−120 dBm</option><option value="-125">−125 dBm</option><option value="-130">−130 dBm</option><option value="-140">−140 dBm</option></select></label>
+    <label>Qhyst <select id="dHyst"><option value="0">0 dB</option><option value="2">2 dB</option><option value="4" selected>4 dB</option><option value="6">6 dB</option></select></label>
+    <label>Treselection <select id="dTres"><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label></div></details>
   <div class="row" id="dRow" hidden><button id="dPlay">Start</button>
     <label>Speed <select id="dSpeed"><option value="1">×1</option><option value="5">×5</option><option value="20" selected>×20</option><option value="60">×60</option></select></label>
     <label><input type="checkbox" id="dFollow" checked> Follow the car</label>
@@ -403,7 +409,7 @@ function showCoverage(id){
   $('covOpt').hidden=!covLayer; $('modBox').hidden=!covLayer||!(cov.models?.length>1); for(const k of ['hCovT','hCov']) $(k).hidden=!covLayer;
   covU.covMix.value=covLayer?$('covO').value/100:0; $('covOV').textContent=$('covO').value+'%';
   if(!covLayer) return;
-  covU.covMap.value=covTexture(covLayer); $('hCovT').textContent=covLayer.id==='best_server'?'Server':covLayer.id==='handover'?'Gap to next cell':covLayer.id.toUpperCase(); $('hCov').textContent='—';
+  covU.covMap.value=covTexture(covLayer); $('hCovT').textContent=covLayer.id==='best_server'?'Server':covLayer.id==='handover'?'Gap to next cell':covLayer.id==='overlap'?'Cells within 6 dB':covLayer.id.toUpperCase(); $('hCov').textContent='—';
   let items=covLayer.legend;
   if(covLayer.sectors){ const seen=new Set(covLayer.codes); items=covLayer.sectors.filter((s,i)=>seen.has(i+1)); }
   $('legend').replaceChildren(...items.map(e=>{ const li=document.createElement('li'), i=document.createElement('i');
@@ -457,6 +463,7 @@ function codeAt(l,x,z){ // code of a layer at a place, or -1 outside the grid
 function coverageAt(x,z){
   const code=codeAt(covLayer,x,z); if(code<0) return '—'; if(!code) return 'No service';
   if(code===covLayer.alone) return 'No other cell';
+  if(covLayer.id==='overlap') return code<6?String(code):'6 or more';
   return covLayer.sectors?covLayer.sectors[code-1].name:covValue(covLayer,code).toFixed(1)+' '+covLayer.unit;
 }
 
@@ -984,30 +991,37 @@ let net=null;
 function placeAt(points,t){ let a=1, b=points.length-1; while(a<b){ const m=(a+b)>>1; if(points[m].t>t) b=m; else a=m+1; }
   const q=points[a], p=points[a-1], k=q.t>p.t?Math.min(1,Math.max(0,(t-p.t)/(q.t-p.t))):0;
   return {x:p.x+(q.x-p.x)*k,y:p.y+(q.y-p.y)*k,z:q.z0+(q.z1-q.z0)*k,d:p.d+(q.d-p.d)*k,kmh:q.kmh,tunnel:q.tunnel,bridge:q.bridge,az:Math.atan2(q.x-p.x,q.y-p.y)/D2R}; }
-function bestAt(x,y){ // best cell and the next one on the maps: codes, levels
+function bestAt(x,y){ // best cell and the next one on the maps: codes, levels, and the number of cells within 6 dB
   const L=id=>cov.layers.find(l=>l.id===id), c=(l)=>l?codeAt(l,x,-y):0, r=L('rsrp'), rc=c(r), b=c(L('best_server')); if(rc<1||b<1) return null;
-  const q=L('sinr'), qc=c(q), h=L('handover'), hc=c(h), o=cov.second?codeAt({codes:cov.second},x,-y):0;
-  return {cell:b,rsrp:covValue(r,rc),sinr:qc>0?covValue(q,qc):0,next:o>0?o:0,nextRsrp:o>0&&hc>0&&hc!==h.alone?covValue(r,rc)-Math.max(0,covValue(h,hc)):null};
+  const h=L('handover'), hc=c(h), gap=hc>0&&hc!==h.alone?Math.max(0,covValue(h,hc)):null, rsrp=covValue(r,rc);
+  return {cell:b,rsrp,gap:gap??99,nextRsrp:gap===null?null:rsrp-gap,close:Math.max(0,c(L('overlap')))};
 }
-function simulateDrive(points){ // a measurement every 0.2 s; handover: 3 dB better during 320 ms
-  const samples=[], handovers=[], end=points[points.length-1].t, used=new Set(); let serving=0, wanted=0, since=0, served=0, measured=0, good=0, sr=0, sq=0, low=null, pingPongs=0;
-  for(let i=0;;i++){ const t=Math.min(end,i*0.2), p=placeAt(points,t), s={t,cell:0,rsrp:null,sinr:null,tunnel:!!p.tunnel,p};
-    if(p.tunnel) wanted=0;
-    else{ const b=bestAt(p.x,p.y); let own=b?.rsrp;
-      if(!b) serving=wanted=0;
-      else if(!serving) serving=b.cell;
-      else if(b.cell!==serving){
+// A phone in idle mode (LTE, 3GPP TS 36.304): it camps on a cell and chooses another one by itself.
+// min: Qrxlevmin, hyst: Qhyst, tres: Treselection. A measurement every 0.2 s, a line of the log every second.
+function simulateDrive(points,{min,hyst,tres}){
+  const samples=[], changes=[], end=points[points.length-1].t, used=new Set(), n={measured:0,served:0,good:0,weak:0,polluted:0,over:0}; let serving=0, wanted=0, since=0, sum=0, low=null;
+  const places=cov.layers.find(l=>l.sectors).sectors.map(s=>cellNamed(s.name)?.[0]);
+  for(let i=0;;i++){ const t=Math.min(end,i*0.2), p=placeAt(points,t), s={t,cell:0,rsrp:null,gap:99,close:0,away:null,tunnel:!!p.tunnel,p};
+    if(p.tunnel) wanted=0;   // the model says nothing about tunnels: the phone keeps its cell
+    else{ const b=bestAt(p.x,p.y); let own=b?.rsrp; const change=()=>{ changes.push({t,from:serving,to:b.cell,p}); serving=b.cell; wanted=0; own=b.rsrp; };
+      if(!b||b.rsrp<=min) serving=wanted=0;   // criterion S: even the best cell is too weak
+      else if(!serving){ serving=b.cell; wanted=0; }
+      else if(b.cell===serving) wanted=0;
+      else{
         own=b.nextRsrp;   // the serving cell, or at most the level of the second one: the maps keep the two best
-        if(own!==null&&b.rsrp-own<3) wanted=0; else if(own!==null&&wanted!==b.cell){ wanted=b.cell; since=t; }
-        else if(own===null||t-since>=0.32-1e-9){   // not received any more: at once
-           const l=handovers[handovers.length-1], back=!!l&&l.from===b.cell&&l.to===serving&&t-l.t<5; pingPongs+=back; handovers.push({t,from:serving,to:b.cell,back,p}); serving=b.cell; wanted=0; own=b.rsrp; }
-      }else wanted=0;
+        if(own===null||own<=min) change();   // its cell is lost: a new one at once
+        else if(b.rsrp-own<=hyst) wanted=0;   // criterion R
+        else{ if(wanted!==b.cell){ wanted=b.cell; since=t; } if(t-since>=tres-1e-9) change(); }
+      }
       s.cell=serving;
-      if(serving){ const mb=10**(b.rsrp/10), mo=10**(own/10); s.rsrp=own; s.sinr=10*Math.log10(mo/(mb/10**(b.sinr/10)+0.5*Math.max(0,mb-mo))); } }
-    if(i%5===0||t>=end){ samples.push(s); if(!s.tunnel){ measured++; if(s.cell){ used.add(s.cell); served++; sr+=s.rsrp; sq+=s.sinr; good+=s.rsrp>=-105; low=low===null?s.rsrp:Math.min(low,s.rsrp); } } }
+      if(serving){ s.rsrp=own; s.gap=b.gap; s.close=b.close; const m=places[serving-1];
+        if(m){ const d=o=>Math.hypot(o.userData.x-p.x,o.userData.z+p.y); s.away=d(m); s.over=sites.children.filter(o=>o!==m&&d(o)<s.away).length>=3; } } }
+    if(i%5===0||t>=end){ samples.push(s); if(!s.tunnel){ n.measured++; if(s.cell){ used.add(s.cell); n.served++; sum+=s.rsrp; n.good+=s.rsrp>=-105; n.weak+=s.gap<3; n.polluted+=s.close>=4; n.over+=!!s.over; low=low===null?s.rsrp:Math.min(low,s.rsrp); } } }
     if(t>=end) break; }
-  return {samples,handovers,pingPongs,cells:used.size,mean:served?sr/served:null,low,sinr:served?sq/served:null,good:measured?good/measured:0,none:measured?1-served/measured:0};
+  const share=k=>n.measured?n[k]/n.measured:0;
+  return {samples,changes,cells:used.size,mean:n.served?sum/n.served:null,low,good:share('good'),weak:share('weak'),polluted:share('polluted'),over:share('over'),none:n.measured?1-share('served'):0};
 }
+const idle=()=>({min:+$('dMin').value,hyst:+$('dHyst').value,tres:+$('dTres').value});
 const drive={on:false,stops:[],points:null,res:null,t:0,play:false,last:0,shown:-1};
 const cellName=k=>cov.layers.find(l=>l.sectors)?.sectors[k-1]?.name||'—';
 const clock=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
@@ -1022,31 +1036,33 @@ function dots(places,colors,size,order){ // round marks of the same size on the 
   const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(places.flatMap(p=>[p.x,roadHeight(p),-p.y]),3)); if(Array.isArray(colors)) g.setAttribute('color',new THREE.Float32BufferAttribute(colors.flat(),3));
   const m=new THREE.Points(g,new THREE.PointsMaterial({size:size*renderer.getPixelRatio(),sizeAttenuation:false,map:disc,transparent:true,alphaTest:.4,depthTest:false,fog:false,...(Array.isArray(colors)?{vertexColors:true}:{color:colors})}));
   m.renderOrder=order; m.frustumCulled=false; trace.add(m); return m; }
-function driveColor(s){ // colour of the layer shown: level, quality or cell
+function driveColor(s){ // colour of the layer shown: level, cell, gap to the next cell or number of cells
   if(!s.cell) return s.tunnel?[150,150,150]:[70,70,70];
-  const l=covLayer?.id==='best_server'||covLayer?.id==='sinr'?covLayer:cov.layers.find(x=>x.id==='rsrp');
-  return l.sectors?l.sectors[s.cell-1].color:l.legend.find(e=>(l.id==='sinr'?s.sinr:s.rsrp)>=e.min).color; }
+  const l=['best_server','handover','overlap'].includes(covLayer?.id)?covLayer:cov.layers.find(x=>x.id==='rsrp');
+  return l.sectors?l.sectors[s.cell-1].color:l.legend.find(e=>(l.id==='handover'?s.gap:l.id==='overlap'?s.close:s.rsrp)>=e.min).color; }
 function emptyTrace(){ for(const m of [...trace.children]){ m.geometry.dispose(); m.material.dispose(); trace.remove(m); } }
 function drivePaint(){
   emptyTrace(); if(!drive.on) return; const r=drive.res;
   if(r){
     const P=r.samples.map(s=>s.p), c=new THREE.Color(), col=r.samples.map(s=>{ const k=driveColor(s); c.setRGB(k[0]/255,k[1]/255,k[2]/255,THREE.SRGBColorSpace); return [c.r,c.g,c.b]; });
     drive.ahead=[dots(P,0x10223a,8,5),dots(P,0xffffff,5,6)]; drive.done=[dots(P,0x10223a,12,5.5),dots(P,col,9,6.5)];
-    drive.ho=r.handovers.length?[dots(r.handovers.map(h=>h.p),0xffffff,20,7),dots(r.handovers.map(h=>h.p),0xd6008c,15,7.1)]:[];
+    drive.ho=r.changes.length?[dots(r.changes.map(h=>h.p),0xffffff,20,7),dots(r.changes.map(h=>h.p),0xd6008c,15,7.1)]:[];
   }
   const ends=drive.stops.map(([x,y])=>{ const s=net.snap(x,y), q=s?net.place(s):[x,y]; return {x:q[0],y:q[1]}; }); if(ends.length){ dots(ends,0xffffff,20,7.5); dots(ends,0x0a5bd8,15,7.6); }
   drive.shown=-1;
 }
-function driveMeasure(){ // again after another model
-  if(!drive.points) return; drive.res=simulateDrive(drive.points); const r=drive.res, S=r.samples, T=S[S.length-1].t, len=drive.points[drive.points.length-1].d;
+function driveMeasure(){ // again after another model or other settings
+  const set=idle(); $('dSetT').textContent=`Qrxlevmin ${set.min} dBm · Qhyst ${set.hyst} dB · Treselection ${set.tres} s`;
+  if(!drive.points) return; drive.res=simulateDrive(drive.points,set); const r=drive.res, S=r.samples, T=S[S.length-1].t, len=drive.points[drive.points.length-1].d;
   const X=t=>t/T*600, Y=v=>4+Math.min(1,Math.max(0,(-60-v)/75))*76; let d='', on=false;
   for(const s of S){ if(s.rsrp==null){ on=false; continue; } d+=(on?'L':'M')+X(s.t).toFixed(1)+' '+Y(s.rsrp).toFixed(1); on=true; }
   $('dGraph').innerHTML=[-75,-105].map(v=>`<path d="M0 ${Y(v)}H600" stroke="currentColor" opacity=".25" vector-effect="non-scaling-stroke"/>`).join('')+
-    r.handovers.map(h=>`<path d="M${X(h.t).toFixed(1)} 2V82" stroke="#d6008c" opacity=".6" vector-effect="non-scaling-stroke"/>`).join('')+
+    `<path d="M0 ${Y(set.min)}H600" stroke="currentColor" stroke-dasharray="4 4" opacity=".5" vector-effect="non-scaling-stroke"/>`+
+    r.changes.map(h=>`<path d="M${X(h.t).toFixed(1)} 2V82" stroke="#d6008c" opacity=".6" vector-effect="non-scaling-stroke"/>`).join('')+
     `<path d="${d}" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke"/><path id="dCur" d="M0 0V84" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
   const f=(k,v)=>`<span>${k} <b>${v}</b></span>`, pc=v=>(v*100).toFixed(0)+' %';
-  $('dSum').innerHTML=f('Length',(len/1000).toFixed(1)+' km')+f('Mean RSRP',r.mean==null?'—':r.mean.toFixed(1)+' dBm')+f('Lowest',r.low==null?'—':r.low.toFixed(1)+' dBm')+f('−105 dBm or more',pc(r.good))+f('Mean SINR',r.sinr==null?'—':r.sinr.toFixed(1)+' dB')+
-    f('Handovers',r.handovers.length+(r.pingPongs?` (${r.pingPongs} ping-pong)`:''))+f('Cells',r.cells)+(r.none>0?f('No service',pc(r.none)):'')+(drive.against?'<span>One-way streets ignored: no other way</span>':'');
+  $('dSum').innerHTML=f('Length',(len/1000).toFixed(1)+' km')+f('Mean RSRP',r.mean==null?'—':r.mean.toFixed(1)+' dBm')+f('Lowest',r.low==null?'—':r.low.toFixed(1)+' dBm')+f('−105 dBm or more',pc(r.good))+f('No service',pc(r.none))+
+    f('Reselections',r.changes.length)+f('Cells',r.cells)+f('Weak dominance',pc(r.weak))+(cov.layers.some(l=>l.id==='overlap')?f('Pilot pollution',pc(r.polluted)):'')+f('Overshooting',pc(r.over))+(drive.against?'<span>One-way streets ignored: no other way</span>':'');
   $('dRes').hidden=$('dRow').hidden=false; drivePaint(); driveShow();
 }
 function driveShow(){ // car, line to its site, figures and cursor at drive.t
@@ -1054,13 +1070,14 @@ function driveShow(){ // car, line to its site, figures and cursor at drive.t
   car.visible=true; car.position.set(p.x,y,-p.y); car.rotation.y=-p.az*D2R; car.scale.setScalar(Math.max(1,cam.position.distanceTo(car.position)/80));
   const m=s.cell?cellNamed(cellName(s.cell))?.[0]:null; link.visible=!!m&&!p.tunnel; if(link.visible){ const a=link.geometry.attributes.position; a.setXYZ(0,p.x,y+1,-p.y); a.setXYZ(1,m.userData.ant.x,m.userData.ant.y,m.userData.ant.z); a.needsUpdate=true; const k=cov.layers.find(l=>l.sectors).sectors[s.cell-1].color; link.material.color.setRGB(k[0]/255,k[1]/255,k[2]/255,THREE.SRGBColorSpace); }
   const n=drive.t>=T?r.samples.length:i+1; for(const q of drive.ahead) q.geometry.setDrawRange(n,Infinity); for(const q of drive.done) q.geometry.setDrawRange(0,n);
-  const h=r.handovers.filter(x=>x.t<=s.t+1e-6).length; for(const q of drive.ho) q.geometry.setDrawRange(0,h);
+  const h=r.changes.filter(x=>x.t<=s.t+1e-6).length; for(const q of drive.ho) q.geometry.setDrawRange(0,h);
   $('dCur')?.setAttribute('d',`M${drive.t/T*600} 0V84`);
-  if(drive.shown===n) return; drive.shown=n; const last=r.handovers[h-1], just=last&&drive.t-last.t<8;
-  $('dNow').innerHTML=`${clock(drive.t)} / ${clock(T)} · ${(p.d/1000).toFixed(2)} km · ${p.kmh} km/h<br>`+(p.tunnel?'<b>Tunnel</b>: no prediction':s.cell?`<b>${s.rsrp.toFixed(1)} dBm</b> · SINR ${s.sinr.toFixed(1)} dB · ${esc(cellName(s.cell))}`:'<b>No service</b>')+(just&&!p.tunnel?` · <b class="ho" style="color:#d6008c">${last.back?'Ping-pong':'Handover'}</b> from ${esc(cellName(last.from))}`:'');
+  if(drive.shown===n) return; drive.shown=n; const last=r.changes[h-1], just=last&&drive.t-last.t<8;
+  $('dNow').innerHTML=`${clock(drive.t)} / ${clock(T)} · ${(p.d/1000).toFixed(2)} km · ${p.kmh} km/h<br>`+(p.tunnel?'<b>Tunnel</b>: no prediction':s.cell?`<b>${s.rsrp.toFixed(1)} dBm</b> · ${esc(cellName(s.cell))}${s.away==null?'':', '+km(s.away)+' away'}`:'<b>No service</b>: below Qrxlevmin')+(just&&!p.tunnel&&s.cell?` · <b class="ho" style="color:#d6008c">Reselection</b> from ${esc(cellName(last.from))}`:'')+
+    (s.cell&&!p.tunnel?`<br><i>${s.gap>=99?'No other cell':`Best cell ${s.gap.toFixed(1)} dB above the next`}${s.close>1?` · ${s.close<6?s.close:'6+'} cells within 6 dB`:''}</i>${s.gap<3?' · <b>Weak dominance</b>':''}${s.close>=4?' · <b>Pilot pollution</b>':''}${s.over?' · <b>Overshooting</b>':''}`:'');
 }
 function driveText(t){ $('dMsg').textContent=t; }
-function driveOpen(){ if(drive.on||!net) return; if(pov) exitPov(true); closeInfo(); closeLayers(); drive.on=true; document.body.classList.add('drive'); $('drive').hidden=false; $('driveGo').setAttribute('aria-pressed',true); driveClear(); }
+function driveOpen(){ if(drive.on||!net) return; if(pov) exitPov(true); closeInfo(); closeLayers(); drive.on=true; document.body.classList.add('drive'); $('drive').hidden=false; $('driveGo').setAttribute('aria-pressed',true); driveClear(); driveMeasure(); }
 function driveClear(){ Object.assign(drive,{stops:[],points:null,res:null,t:0,play:false}); car.visible=link.visible=false; $('dRes').hidden=$('dRow').hidden=true; $('dPlay').textContent='Start'; emptyTrace(); driveText(`${press} the start of the route on the map.`); }
 function driveClose(){ if(!drive.on) return; driveClear(); drive.on=false; document.body.classList.remove('drive'); $('drive').hidden=true; $('driveGo').setAttribute('aria-pressed',false); }
 function driveStop(x,z){ // a place of the map: start, arrival, or one more stop
@@ -1068,7 +1085,7 @@ function driveStop(x,z){ // a place of the map: start, arrival, or one more stop
   if(r.error){ driveText(r.error+'. Try another place.'); return false; }
   const first=!drive.points; drive.stops=stops;
   if(stops.length<2){ driveText(`Now ${press.toLowerCase()} the arrival.`); drivePaint(); return true; }
-  Object.assign(drive,{points:r.points,against:r.against}); driveText(`Predicted values, not measurements. ${press} the map to go further.`); driveMeasure(); if(first) driveFrame(); return true;
+  Object.assign(drive,{points:r.points,against:r.against}); driveText(`Predicted, not measured. ${press} the map to go further.`); driveMeasure(); if(first) driveFrame(); return true;
 }
 function driveFrame(){ // the whole route, from above
   const b=new THREE.Box3(); for(const p of drive.points) b.expandByPoint(v3.set(p.x,roadHeight(p),-p.y)); const c=b.getCenter(new THREE.Vector3()), s=b.getSize(new THREE.Vector3());
@@ -1087,10 +1104,12 @@ function stepDrive(){
 }
 function driveCsv(){
   const r=drive.res, z=geo.projection.zone, e0=geo.projection.origin_easting, n0=geo.projection.origin_northing, q=v=>/[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v; let k=0;
-  const rows=r.samples.map(s=>{ let event=''; for(;k<r.handovers.length&&r.handovers[k].t<=s.t+1e-6;k++){ const h=r.handovers[k]; event+=(event?' + ':'')+`${h.back?'ping-pong':'handover'} from ${cellName(h.from)}`; } if(s.tunnel) event=event||'tunnel'; else if(!s.cell) event=event||'no service';
-    const [la,lo]=toLatLon(s.p.x+e0,s.p.y+n0,z); return ['simulated',model||'map',s.t.toFixed(1),la.toFixed(6),lo.toFixed(6),s.p.d.toFixed(0),s.p.kmh,s.cell?q(cellName(s.cell)):'',s.rsrp?.toFixed(1)??'',s.sinr?.toFixed(1)??'',q(event)].join(); });
-  return ['source,model,time_s,lat,lon,distance_m,speed_kmh,cell,rsrp_dbm,sinr_db,event',...rows].join('\n')+'\n'; }
+  const rows=r.samples.map(s=>{ let event=''; for(;k<r.changes.length&&r.changes[k].t<=s.t+1e-6;k++) event+=(event?' + ':'')+`reselection from ${cellName(r.changes[k].from)}`; if(s.tunnel) event=event||'tunnel'; else if(!s.cell) event=event||'no service';
+    const [la,lo]=toLatLon(s.p.x+e0,s.p.y+n0,z); return ['simulated',model||'map',s.t.toFixed(1),la.toFixed(6),lo.toFixed(6),s.p.d.toFixed(0),s.p.kmh,s.cell?q(cellName(s.cell)):'',s.rsrp?.toFixed(1)??'',s.cell&&s.gap<99?s.gap.toFixed(1):'',s.cell&&s.close?s.close:'',s.cell&&s.away!=null?s.away.toFixed(0):'',+!!s.over,q(event)].join(); });
+  return ['source,model,time_s,lat,lon,distance_m,speed_kmh,cell,rsrp_dbm,dominance_db,cells_within_6db,site_distance_m,overshooting,event',...rows].join('\n')+'\n'; }
 $('driveGo').addEventListener('click',()=>{ if(!$('tour').hidden) endTour(); drive.on?driveClose():driveOpen(); });
+if(matchMedia('(max-width:700px),(max-height:700px)').matches) $('dSumD').open=false;   // small screen: the map first
+for(const k of ['dMin','dHyst','dTres']) $(k).addEventListener('change',driveMeasure);
 $('dX').addEventListener('click',driveClose);
 $('dClear').addEventListener('click',driveClear);
 $('dPlay').addEventListener('click',()=>drivePlay(!drive.play));
@@ -1139,6 +1158,7 @@ function makeSteps(){
     cov?.models?.length>1&&{t:'Propagation models',b:'The same antennas, predicted with other models: a town (3GPP UMa), the countryside (3GPP RMa), and back. Choose yours in Layers; field measurements tell which one fits.',ring:'modBox',lay:true,
       async go(run){ tourOut(); setLayer('rsrp'); tourModel=model; for(const id of ['uma','rma',model].filter(x=>cov.models.some(m=>m.id===x))){ await setModel(id); await wait(2400); if(run!==tourRun) return; } }},
     has('handover')&&{t:'Handover zones',b:`In pink, two cells are within ${cov.handover.margin_db} dB: this is where a moving phone can change cell. Select a cell to see its neighbours.`,ring:'covBox',lay:true,go(){ tourOut(); setLayer('handover'); }},
+    has('overlap')&&{t:'Pilot pollution',b:'The number of cells within 6 dB of the best one. In pink, four or more: a phone in idle mode has no clear cell to camp on.',ring:'covBox',lay:true,go(){ tourOut(); setLayer('overlap'); }},
     {t:'Read any place',b:touch?'Tap the map: position, altitude, land cover and level appear at the bottom.':'Move the mouse over the map: position, altitude, land cover and level appear at the bottom left.',ring:'hud',
       async go(run){ tourOut(); setLayer('rsrp'); if(!await landed(run)) return; const q=renderer.domElement.getBoundingClientRect(); pending={clientX:q.left+q.width/2,clientY:q.top+q.height*.6}; }},
     has('best_server')&&{t:'Which site covers this place?',b:`${touch?'Tap the map':'Move the mouse over the map, or click to keep the answer'}: the site and cell that cover the place appear. If the site is out of view, an arrow points to it. ${press} the arrow: the camera steps back until you see both.`,
@@ -1153,7 +1173,7 @@ function makeSteps(){
     cov&&{t:'Buildings, from the antenna',b:`${press} a building in this view to see its height and the level there.`,async go(run){ tourPov(a,c); if(await landed(run)) tourProbe(0,true); }},
     b&&{t:'Fly to another site',b:'The camera rises, turns, travels and lands in the other antenna. Untick "Fly over between sites" in Layers for a direct move.',
       async go(run){ if(!pov||selected!==a){ tourPov(a,c); if(!await landed(run)) return; } showSite(b); }},
-    b&&net&&cov&&{t:'Simulated drive test',b:`A car follows the roads and notes the predicted level, the quality and every change of cell. ${press} the start and the arrival to draw your own route, then save it as CSV.`,ring:'drive',
+    b&&net&&cov&&{t:'Simulated drive test',b:`A car follows the roads with a phone in idle mode: predicted level, cell it camps on, reselections, places without a clear best cell. ${press} the start and the arrival to draw your own route, then save it as CSV.`,ring:'drive',
       async go(run){ tourOut(); setLayer('rsrp'); if(!await landed(run)) return; driveOpen(); const p=a.position, q=b.position; driveStop(p.x,p.z); driveStop(q.x,q.z); if(await landed(run)) drivePlay(true); }},
     {t:'Your display',b:'Change the opacity, hide the buildings or the names, and set the size of the masts.',ring:'layers',lay:true,go(){ tourOut(); setLayer('rsrp'); }},
     {t:'And in the full application',b:'The Unreal version also turns and tilts the antennas: the coverage is computed again at once, with before, after and difference. AtlasScape is free, and builds a map of your own city. <a href="https://github.com/vitodz/AtlasScape" target="_blank" rel="noopener">See the project on GitHub</a>',go(){ tourOut(); }},
