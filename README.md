@@ -19,8 +19,8 @@ button starts a short guided tour. All sites in it are fictitious.
 
 - Fly over a city in 3D with its terrain, buildings and predicted coverage (RSRP, SINR, best server)
 - Point at any place to see which site covers it; an arrow leads to the site when it is out of view
-- Simulate a drive test on the roads: level, quality, serving cell and handovers along a route,
-  with a CSV log ([details](docs/drive-test.md))
+- Simulate a drive test on the roads, phone in idle mode: level, serving cell, reselections, weak
+  dominance, pilot pollution and overshooting along a route, with a CSV log ([details](docs/drive-test.md))
 - See the handover zones, where two cells are within 3 dB, and the neighbours of each cell
 - Select a site and a cell, then click the ground or a building to read the predicted level there
 - Stand in place of an antenna, with its real height, azimuth and tilt, and see what it sees
@@ -44,7 +44,7 @@ button starts a short guided tour. All sites in it are fictitious.
 
 - **Models:** SPM (adjustable K1 to K6), 3GPP TR 38.901 UMa and RMa, Okumura-Hata / COST-231, free space, with Deygout
   diffraction and clutter losses. Choose the model live in both viewers ([details](docs/models.md))
-- **Results:** RSRP, best server, SINR, handover margin and next cell, path loss, statistics per sector
+- **Results:** RSRP, best server, SINR, handover margin and next cell, pilot pollution, path loss, statistics per sector
 - **Input:** ESRI BIL/HDR rasters, Planet/MSI antenna files, CSV sites
 - **Output:** BIL rasters, PNG images, and WGS84 bounds for draping in 3D
 

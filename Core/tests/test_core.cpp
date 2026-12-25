@@ -216,7 +216,8 @@ static void testCoverage() {
             return full.bestRsrp.data() == fast.bestRsrp.data() && full.sinr.data() == fast.sinr.data() &&
                    full.bestServer.data() == fast.bestServer.data() && full.pathLoss.data() == fast.pathLoss.data() &&
                    full.secondServer.data() == fast.secondServer.data() &&
-                   full.handoverMargin.data() == fast.handoverMargin.data();
+                   full.handoverMargin.data() == fast.handoverMargin.data() &&
+                   full.overlap.data() == fast.overlap.data();
         };
         CHECK(same(s1, s2));
         const CoverageResult before = session.result();
@@ -278,12 +279,16 @@ static void testCoverage() {
             for (int c = 0; c < map.bestRsrp.cols(); ++c) {
                 const int si = static_cast<int>(map.bestServer.at(c, r)), so = static_cast<int>(map.secondServer.at(c, r));
                 const float margin = map.handoverMargin.at(c, r);
-                if (si < 0) { wrong += so != -1 || margin != -999.0f; continue; }
+                if (si < 0) { wrong += so != -1 || margin != -999.0f || map.overlap.at(c, r) != 0; continue; }
                 double other = -999, v = 0;
+                int close = 1;
                 for (size_t k = 0; k < all.size(); ++k)
                     if (static_cast<int>(k) != si && all[k].freqMhz == all[si].freqMhz &&
-                        session.sectorRsrp(k, mg.ulx + c * mg.xdim, mg.uly - r * mg.ydim, v) && v >= hc.minRsrpDbm)
+                        session.sectorRsrp(k, mg.ulx + c * mg.xdim, mg.uly - r * mg.ydim, v) && v >= hc.minRsrpDbm) {
                         other = std::max(other, v);
+                        close += map.bestRsrp.at(c, r) - static_cast<float>(v) <= CoverageResult::kOverlapDb;
+                    }
+                wrong += static_cast<int>(map.overlap.at(c, r)) != close;
                 if (other == -999) { ++alone; wrong += so != -1 || margin != CoverageResult::kNoOtherCell; continue; }
                 ++pairs;
                 ties += margin == 0;
@@ -359,7 +364,8 @@ static void testDrive() {
         DriveLevels b;
         b.cell = x > 1000;
         b.rsrpDbm = rsrp(b.cell, x);
-        b.sinrDb = 10;
+        b.dominanceDb = std::fabs(x - 1000) / 25;
+        b.closeCells = b.dominanceDb <= 6 ? 2 : 1;
         return b;
     };
     const auto level = [&](int cell, double x, double, double& v) {
@@ -368,33 +374,59 @@ static void testDrive() {
     };
     DriveResult d = simulateDrive(r, best, level);
     CHECK(d.samples.size() == 201);
-    CHECK(d.handovers.size() == 1 && d.handovers[0].from == 0 && d.handovers[0].to == 1);
-    CHECK_NEAR(d.handovers[0].timeS, 107.5 + 0.4, 0.21);  // 3 dB better at 1075 m, then the time to trigger
-    CHECK_NEAR(d.samples[105].rsrpDbm, -91, 1e-6);        // still on the first cell after the crossing
-    CHECK(d.samples[105].cell == 0 && d.samples[109].cell == 1);
-    CHECK_NEAR(d.samples[50].sinrDb, 10, 1e-6);
-    {   // before the handover the best cell is one more interferer
-        const double b = std::pow(10, -8.9), o = std::pow(10, -9.1);
-        CHECK_NEAR(d.samples[105].sinrDb, 10 * std::log10(o / (b / 10 + 0.5 * (b - o))), 1e-6);
-    }
+    CHECK(d.reselections.size() == 1 && d.reselections[0].from == 0 && d.reselections[0].to == 1);
+    CHECK_NEAR(d.reselections[0].timeS, 111.2, 0.21);   // 4 dB better at 1100 m, then 1 s
+    CHECK_NEAR(d.samples[105].rsrpDbm, -91, 1e-6);      // still on the first cell after the crossing
+    CHECK(d.samples[105].cell == 0 && d.samples[112].cell == 1);
     CHECK_NEAR(d.goodShare, 1, 1e-9);
-    CHECK(d.cells == 2 && d.pingPongs == 0 && d.noServiceShare == 0);
-    // A gap in the service: the phone attaches again, this is not a handover.
+    CHECK(d.cells == 2 && d.noServiceShare == 0 && d.pollutionShare == 0 && d.overshootShare == 0);
+    CHECK_NEAR(d.weakDominanceShare, 149.0 / 2010, 0.005);   // less than 3 dB between 925 and 1075 m
+    {
+        DriveSettings slow;
+        slow.hysteresisDb = 2;
+        slow.reselectionS = 5;
+        const DriveResult e = simulateDrive(r, best, level, {}, slow);
+        CHECK(e.reselections.size() == 1);
+        CHECK_NEAR(e.reselections[0].timeS, 110.2, 0.21);
+        // Criterion S: above -75 dBm only, near both ends (250 m from each).
+        DriveSettings deaf;
+        deaf.minRsrpDbm = -75;
+        const DriveResult f = simulateDrive(r, best, level, {}, deaf);
+        CHECK(f.samples[10].cell == 0 && f.samples[30].cell == -1 && f.samples[190].cell == 1 && f.reselections.empty());
+        CHECK_NEAR(f.noServiceShare, 0.75, 0.01);
+        deaf.minRsrpDbm = -91;   // the first cell is lost at 1050 m, before the other one is 4 dB better
+        const DriveResult g = simulateDrive(r, best, level, {}, deaf);
+        CHECK(g.reselections.size() == 1);
+        CHECK_NEAR(g.reselections[0].timeS, 105, 0.21);
+    }
+    // A gap in the service: the phone camps again, this is not a reselection.
     d = simulateDrive(r, [&](double x, double y) { return x > 400 && x < 600 ? DriveLevels() : best(x, y); }, level);
-    CHECK(d.handovers.size() == 1);
+    CHECK(d.reselections.size() == 1);
     CHECK_NEAR(d.noServiceShare, 0.1, 0.01);
-    // Short island of a third cell: there and back in less than 5 s.
-    const auto island = [&](double x, double y) {
-        DriveLevels b = best(x, y);
-        if (x > 500 && x < 520) { b.cell = 2; b.rsrpDbm = -60; }
-        return b;
+    // A third cell, strong for less than a second, is ignored; for 2 s it is chosen, then left.
+    const auto island = [&](double until) {
+        return [&best, until](double x, double y) {
+            DriveLevels b = best(x, y);
+            if (x > 500 && x < until) { b.cell = 2; b.rsrpDbm = -60; b.closeCells = 4; }
+            return b;
+        };
     };
-    d = simulateDrive(r, island, [&](int cell, double x, double y, double& v) { return cell != 2 && level(cell, x, y, v); });
-    CHECK(d.handovers.size() == 3 && d.pingPongs == 1 && d.handovers[1].pingPong);
+    const auto third = [&](int cell, double x, double y, double& v) { return cell != 2 && level(cell, x, y, v); };
+    CHECK(simulateDrive(r, island(508), third).reselections.size() == 1);
+    d = simulateDrive(r, island(520), third);
+    CHECK(d.reselections.size() == 3 && d.samples[51].pollution);
+    CHECK_NEAR(d.reselections[1].timeS, 52, 0.21);   // not received any more: at once
+    // Overshooting: three sites nearer than the serving one. Two cells of one mast count once.
+    std::vector<DriveCell> cells = {{0, 300, 0}, {2000, 0, 1}, {900, 0, 2}, {900, 0, 2}, {900, 10, 3}, {900, -10, 4}};
+    d = simulateDrive(r, best, level, cells);
+    CHECK(d.samples[90].overshoot && !d.samples[10].overshoot);
+    CHECK_NEAR(d.samples[90].siteDistanceM, std::hypot(900.0, 300.0), 1e-6);
+    cells.pop_back();
+    CHECK(!simulateDrive(r, best, level, cells).samples[90].overshoot);
     // Tunnel: no figures, the cell is kept.
     for (RoutePoint& p : r.points) p.tunnel = true;
     d = simulateDrive(r, best, level);
-    CHECK(d.samples[10].tunnel && d.handovers.empty() && !d.anyService && d.noServiceShare == 0);
+    CHECK(d.samples[10].tunnel && d.reselections.empty() && !d.anyService && d.noServiceShare == 0);
 }
 
 int main() {

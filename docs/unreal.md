@@ -51,7 +51,7 @@ Click **Play**. You should see:
 | W / A / S / D or arrows | Move |
 | Q / E | Turn |
 | Home | Overview |
-| C | Next coverage layer (RSRP, SINR, best server, handover zones, none) |
+| C | Next coverage layer (RSRP, SINR, best server, handover zones, pilot pollution, none) |
 | M | Next propagation model |
 | B | Show or hide the buildings |
 | R | Show or hide the roads |
@@ -88,8 +88,9 @@ real size when the camera comes within 200 m.
 
 ### Simulate a drive test
 
-Press **T**, then click the start and the arrival. A car follows the roads and shows the predicted
-RSRP and SINR, the serving cell and the handovers. Click the graph to move the car, or the map to
+Press **T**, then click the start and the arrival. A car follows the roads with a phone in idle
+mode and shows the predicted RSRP, the cell it camps on, the reselections, weak dominance, pilot
+pollution and overshooting. Click Qrxlevmin, Qhyst or Treselection to change them. Click the graph to move the car, or the map to
 go further. **Save CSV** writes the log in `Saved/AtlasScape/`. See [drive-test.md](drive-test.md).
 
 ### Choose the propagation model
@@ -156,7 +157,7 @@ To adjust the map, place it in the level yourself: **Place Actors**, search for
 |---|---|
 | `PackDirectory` | Tile pack folder under `Content`; the default is in `Config/DefaultGame.ini` |
 | `SitesFile` | Sites CSV file, in that folder |
-| `CoverageLayer` | Coverage shown: `rsrp`, `sinr`, `best_server`, `handover`, or empty |
+| `CoverageLayer` | Coverage shown: `rsrp`, `sinr`, `best_server`, `handover`, `overlap`, or empty |
 | `CoverageOpacity` | Coverage opacity, from 0 to 1 |
 | `bLoadBuildings`, `bLoadSites` | Turn the layers on or off |
 | `SiteClass` | A **Blueprint child of AtlasSite**, to give the sites your own 3D models |

@@ -152,6 +152,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") bool HasUnsavedAntennas() const;
 	UFUNCTION(BlueprintPure, Category = "AtlasScape|Coverage") FString GetSaveError() const { return SaveError; }
 	bool HasCoverage() const { return Coverage.Layers.Num() > 0; }
+	// Value of one layer at a place, with its code in the file. False outside the map, without service or without this layer.
+	bool LayerValueAt(const FString& Id, const FVector& World, float& Value, uint8& Code) const;
 	const FAtlasCoverageLayer* FindCoverageLayer(const FString& Id) const { return Coverage.Find(Id); }
 	// Roads that a car can use, or nullptr. Positions of the map: metres east and north of its origin.
 	class FAtlasRoadNetwork* GetRoads() const { return Network.Get(); }

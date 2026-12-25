@@ -872,6 +872,16 @@ bool AAtlasTilePack::LevelsAt(const FVector& World, bool bBefore, float& RsrpDbm
 	return true;
 }
 
+bool AAtlasTilePack::LayerValueAt(const FString& Id, const FVector& World, float& Value, uint8& Code) const
+{
+	const FAtlasCoverageLayer* Layer = Coverage.Find(Id);
+	double E, N;
+	WorldToLocalM(World, E, N);
+	if (!Layer || !Coverage.CodeAt(*Layer, E, N, Code) || Code == 0) { return false; }
+	Value = static_cast<float>(Layer->Offset + Code * Layer->Scale);
+	return true;
+}
+
 bool AAtlasTilePack::CellRsrpAt(const FString& SectorName, const FVector& World, float& RsrpDbm) const
 {
 	if (!Radio || bComputing) { return false; }

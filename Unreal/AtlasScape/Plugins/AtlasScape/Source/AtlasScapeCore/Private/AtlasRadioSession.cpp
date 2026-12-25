@@ -126,6 +126,8 @@ FAtlasRadioResult FAtlasRadioSession::Compute(const TArray<FAtlasRadioAntenna>& 
 		Out.Rsrp.Append(R.bestRsrp.data().data(), Num);
 		Out.Sinr.Append(R.sinr.data().data(), Num);
 		Out.Handover.Append(R.handoverMargin.data().data(), Num);
+		Out.Overlap.SetNumUninitialized(Num);
+		for (int32 i = 0; i < Num; ++i) { Out.Overlap[i] = R.overlap.data()[i] > 0 ? R.overlap.data()[i] : FAtlasRadioResult::NoData; }
 		Out.Server.SetNumUninitialized(Num);
 		for (int32 i = 0; i < Num; ++i) { Out.Server[i] = static_cast<int32>(R.bestServer.data()[i]); }
 		for (const Sector& X : R.sectors) { Out.Sectors.Add(UTF8_TO_TCHAR(X.name.c_str())); }

@@ -54,7 +54,7 @@ void AAtlasDriveTest::ClearRoute()
 	Result = FAtlasDriveResult();
 	Stops.Reset();
 	SamplePlaces.Reset();
-	HandoverPlaces.Reset();
+	ReselectionPlaces.Reset();
 	StopPlaces.Reset();
 	bPlaying = bWaiting = false;
 	TimeS = 0.f;
@@ -102,27 +102,48 @@ void AAtlasDriveTest::Measure()
 	if (bWaiting) { return; }
 	SeenVersion = Pack->GetCoverageVersion();
 	Cells.Reset();
+	const FAtlasCoverageLayer* Best = Pack->FindCoverageLayer(TEXT("best_server"));
+	if (!Best) { return; }
+	TArray<FAtlasDriveCell> Where;
+	const TArray<AAtlasSite*> Sites = Pack->GetSites();
+	for (const FAtlasCoverageEntry& E : Best->Entries)
+	{
+		Cells.Add(E.Label);
+		FAtlasDriveCell& C = Where.AddDefaulted_GetRef();
+		C.Site = Sites.IndexOfByPredicate([&E](const AAtlasSite* S) { return S->Sectors.ContainsByPredicate([&E](const FAtlasSector& X) { return X.Name == E.Label; }); });
+		if (C.Site != INDEX_NONE) { C.At = Pack->WorldToMap(Sites[C.Site]->GetActorLocation()); }
+	}
 	auto World = [this](const FVector2D& At) { return Pack->MapToWorld(At, 0); };
 	Result = Route->Simulate(
 		[this, &World](const FVector2D& At)
 		{
 			FAtlasDriveLevels L;
-			FString Cell;
+			float Value = 0.f;
+			uint8 Code = 0;
 			const FVector W = World(At);
-			if (Pack->LevelsAt(W, false, L.RsrpDbm, L.SinrDb, Cell) && !Cell.IsEmpty())
-			{
-				L.Cell = Cells.AddUnique(Cell);
-				float Exact = 0.f;   // the map is rounded to 0.5 dB
-				if (Pack->CellRsrpAt(Cell, W, Exact)) { L.RsrpDbm = Exact; }
-			}
+			if (!Pack->LayerValueAt(TEXT("rsrp"), W, L.RsrpDbm, Code) || !Pack->LayerValueAt(TEXT("best_server"), W, Value, Code)) { return L; }
+			L.Cell = Code - 1;
+			float Exact = 0.f;   // the map is rounded to 0.5 dB
+			if (Cells.IsValidIndex(L.Cell) && Pack->CellRsrpAt(Cells[L.Cell], W, Exact)) { L.RsrpDbm = Exact; }
+			if (Pack->LayerValueAt(TEXT("handover"), W, Value, Code) && Code != 255) { L.DominanceDb = FMath::Max(0.f, Value); }
+			if (Pack->LayerValueAt(TEXT("overlap"), W, Value, Code)) { L.CloseCells = Code; }
 			return L;
 		},
-		[this, &World](int32 Cell, const FVector2D& At, float& Dbm) { return Cells.IsValidIndex(Cell) && Pack->CellRsrpAt(Cells[Cell], World(At), Dbm); });
+		[this, &World](int32 Cell, const FVector2D& At, float& Dbm) { return Cells.IsValidIndex(Cell) && Pack->CellRsrpAt(Cells[Cell], World(At), Dbm); },
+		Where, Idle);
 	SamplePlaces.Reset();
 	for (const FAtlasDriveSample& S : Result.Samples) { SamplePlaces.Add(PlaceAt(S.TimeS)); }
-	HandoverPlaces.Reset();
-	for (const FAtlasDriveHandover& H : Result.Handovers) { HandoverPlaces.Add(PlaceAt(H.TimeS)); }
+	ReselectionPlaces.Reset();
+	for (const FAtlasDriveReselection& H : Result.Reselections) { ReselectionPlaces.Add(PlaceAt(H.TimeS)); }
 	SetActorHiddenInGame(false);
+}
+
+void AAtlasDriveTest::SetIdleSettings(float MinRsrpDbm, float HysteresisDb, float ReselectionS)
+{
+	Idle.MinRsrpDbm = MinRsrpDbm;
+	Idle.HysteresisDb = HysteresisDb;
+	Idle.ReselectionS = ReselectionS;
+	Measure();
 }
 
 void AAtlasDriveTest::SetPlaying(bool bOn)
@@ -167,12 +188,13 @@ FLinearColor AAtlasDriveTest::SampleColor(const FAtlasDriveSample& S) const
 	if (S.bTunnel) { return FLinearColor(0.35f, 0.35f, 0.35f); }
 	if (S.Cell == INDEX_NONE) { return FLinearColor(0.06f, 0.06f, 0.06f); }
 	const FAtlasCoverageLayer* Shown = Pack->GetActiveCoverage();
-	const bool bSinr = Shown && Shown->Id == TEXT("sinr"), bCell = Shown && Shown->bSectors;
-	const FAtlasCoverageLayer* Layer = bSinr || bCell ? Shown : Pack->FindCoverageLayer(TEXT("rsrp"));
+	const bool bGap = Shown && Shown->Id == TEXT("handover"), bClose = Shown && Shown->Id == TEXT("overlap"), bCell = Shown && Shown->bSectors;
+	const float Value = bGap ? S.DominanceDb : bClose ? S.CloseCells : S.RsrpDbm;
+	const FAtlasCoverageLayer* Layer = bGap || bClose || bCell ? Shown : Pack->FindCoverageLayer(TEXT("rsrp"));
 	if (!Layer) { return FLinearColor::White; }
 	for (const FAtlasCoverageEntry& E : Layer->Entries)
 	{
-		if (bCell ? E.Label == Cells[S.Cell] : (bSinr ? S.SinrDb : S.RsrpDbm) >= E.Min) { return FLinearColor::FromSRGBColor(E.Color); }
+		if (bCell ? E.Label == Cells[S.Cell] : Value >= E.Min) { return FLinearColor::FromSRGBColor(E.Color); }
 	}
 	return FLinearColor::White;
 }
@@ -194,9 +216,9 @@ void AAtlasDriveTest::Step(float DeltaSeconds, bool bWait, const FVector& Camera
 
 FString AAtlasDriveTest::Summary() const
 {
-	FString Out = FString::Printf(TEXT("%.1f m, %.2f s, mean %.2f dBm, min %.1f, sinr %.2f, good %.4f, none %.4f, pingpong %d, cells %d, handovers"),
-		GetLengthM(), GetDurationS(), Result.MeanRsrpDbm, Result.MinRsrpDbm, Result.MeanSinrDb, Result.GoodShare, Result.NoServiceShare, Result.PingPongs, Result.Cells);
-	for (const FAtlasDriveHandover& H : Result.Handovers) { Out += FString::Printf(TEXT(" %.1f:%s>%s"), H.TimeS, *CellName(H.From), *CellName(H.To)); }
+	FString Out = FString::Printf(TEXT("%.1f m, %.2f s, mean %.2f dBm, min %.1f, good %.4f, none %.4f, weak %.4f, pollution %.4f, overshoot %.4f, cells %d, reselections"),
+		GetLengthM(), GetDurationS(), Result.MeanRsrpDbm, Result.MinRsrpDbm, Result.GoodShare, Result.NoServiceShare, Result.WeakDominanceShare, Result.PollutionShare, Result.OvershootShare, Result.Cells);
+	for (const FAtlasDriveReselection& H : Result.Reselections) { Out += FString::Printf(TEXT(" %.1f:%s>%s"), H.TimeS, *CellName(H.From), *CellName(H.To)); }
 	return Out;
 }
 
@@ -204,25 +226,26 @@ FString AAtlasDriveTest::SaveCsv()
 {
 	if (!HasResult()) { return FString(); }
 	auto Quote = [](const FString& V) { return V.Contains(TEXT(",")) || V.Contains(TEXT("\"")) ? TEXT("\"") + V.Replace(TEXT("\""), TEXT("\"\"")) + TEXT("\"") : V; };
-	FString Csv = TEXT("source,model,time_s,lat,lon,distance_m,speed_kmh,cell,rsrp_dbm,sinr_db,event\n");
+	FString Csv = TEXT("source,model,time_s,lat,lon,distance_m,speed_kmh,cell,rsrp_dbm,dominance_db,cells_within_6db,site_distance_m,overshooting,event\n");
 	const FString Model = Pack->GetModel().IsEmpty() ? FString(TEXT("map")) : Pack->GetModel();
 	int32 Next = 0;
 	for (int32 i = 0; i < Result.Samples.Num(); ++i)
 	{
 		const FAtlasDriveSample& S = Result.Samples[i];
 		FString Event;
-		for (; Next < Result.Handovers.Num() && Result.Handovers[Next].TimeS <= S.TimeS + 1e-6; ++Next)
+		for (; Next < Result.Reselections.Num() && Result.Reselections[Next].TimeS <= S.TimeS + 1e-6; ++Next)
 		{
-			const FAtlasDriveHandover& H = Result.Handovers[Next];
-			Event += FString::Printf(TEXT("%s%s from %s"), Event.IsEmpty() ? TEXT("") : TEXT(" + "), H.bPingPong ? TEXT("ping-pong") : TEXT("handover"), *CellName(H.From));
+			const FAtlasDriveReselection& H = Result.Reselections[Next];
+			Event += FString::Printf(TEXT("%sreselection from %s"), Event.IsEmpty() ? TEXT("") : TEXT(" + "), *CellName(H.From));
 		}
 		if (Event.IsEmpty() && (S.bTunnel || S.Cell == INDEX_NONE)) { Event = S.bTunnel ? TEXT("tunnel") : TEXT("no service"); }
 		double Lat = 0, Lon = 0, Alt = 0;
 		Pack->WorldToGeo(SamplePlaces[i], Lat, Lon, Alt);
 		const FAtlasDrivePlace P = Route->At(S.TimeS);
 		const bool bValue = !S.bTunnel && S.Cell != INDEX_NONE;
-		Csv += FString::Printf(TEXT("simulated,%s,%.1f,%.6f,%.6f,%.0f,%.0f,%s,%s,%s,%s\n"), *Model, S.TimeS, Lat, Lon, P.DistanceM, P.Kmh,
-			bValue ? *Quote(CellName(S.Cell)) : TEXT(""), bValue ? *FString::Printf(TEXT("%.1f"), S.RsrpDbm) : TEXT(""), bValue ? *FString::Printf(TEXT("%.1f"), S.SinrDb) : TEXT(""), *Quote(Event));
+		Csv += FString::Printf(TEXT("simulated,%s,%.1f,%.6f,%.6f,%.0f,%.0f,%s,%s,%s,%s,%s,%d,%s\n"), *Model, S.TimeS, Lat, Lon, P.DistanceM, P.Kmh,
+			bValue ? *Quote(CellName(S.Cell)) : TEXT(""), bValue ? *FString::Printf(TEXT("%.1f"), S.RsrpDbm) : TEXT(""), bValue && S.DominanceDb < 99.f ? *FString::Printf(TEXT("%.1f"), S.DominanceDb) : TEXT(""),
+			bValue && S.CloseCells > 0 ? *FString::FromInt(S.CloseCells) : TEXT(""), bValue ? *FString::Printf(TEXT("%.0f"), S.SiteDistanceM) : TEXT(""), S.bOvershoot ? 1 : 0, *Quote(Event));
 	}
 	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("AtlasScape") /
 		FString::Printf(TEXT("drive_%s_%s.csv"), *FPaths::GetCleanFilename(Pack->PackDirectory), *FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S"))));

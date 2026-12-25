@@ -69,6 +69,11 @@ struct CoverageResult {
     Raster secondServer;     // sector index (int16), -1 = none
     Raster handoverMargin;   // dB between the two (float, >= 0), nodata = -999, kNoOtherCell if alone
     static constexpr float kNoOtherCell = 99.0f;
+    // Pilot pollution: cells within kOverlapDb of the best one on its frequency, best included (int16, 0 = none,
+    // kMaxOverlap = that many or more).
+    Raster overlap;
+    static constexpr float kOverlapDb = 6.0f;
+    static constexpr int kMaxOverlap = 6;
     std::vector<Sector> sectors;
     struct SectorStats {
         double coveredKm2 = 0;       // pixels where this sector is best server

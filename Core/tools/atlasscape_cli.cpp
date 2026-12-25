@@ -121,6 +121,7 @@ int cmdCoverage(const Args& a) {
     r.pathLoss.saveBil((out / "path_loss.bil").string());
     r.secondServer.saveBil((out / "second_server.bil").string());
     r.handoverMargin.saveBil((out / "handover.bil").string());
+    r.overlap.saveBil((out / "overlap.bil").string());
     writeLegendPng((out / "rsrp.png").string(), r.bestRsrp, rsrpLegend());
     writeLegendPng((out / "sinr.png").string(), r.sinr, sinrLegend());
     writeBestServerPng((out / "best_server.png").string(), r.bestServer);

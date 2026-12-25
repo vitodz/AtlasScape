@@ -334,6 +334,52 @@
      "label": "< 3 dB, handover zone"
     }
    ]
+  },
+  {
+   "id": "overlap",
+   "file": "coverage/overlap.png",
+   "label": "Pilot pollution",
+   "unit": "cells",
+   "offset": 0,
+   "scale": 1,
+   "legend": [
+    {
+     "min": 4,
+     "color": [
+      214,
+      0,
+      140
+     ],
+     "label": "4 cells or more: pollution"
+    },
+    {
+     "min": 3,
+     "color": [
+      255,
+      110,
+      0
+     ],
+     "label": "3 cells"
+    },
+    {
+     "min": 2,
+     "color": [
+      255,
+      200,
+      0
+     ],
+     "label": "2 cells"
+    },
+    {
+     "min": -1000,
+     "color": [
+      70,
+      130,
+      180
+     ],
+     "label": "1 clear cell"
+    }
+   ]
   }
  ],
  "handover": {
@@ -350,6 +396,7 @@
     "sinr": "coverage/sinr.png",
     "best_server": "coverage/best_server.png",
     "handover": "coverage/handover.png",
+    "overlap": "coverage/overlap.png",
     "second_server": "coverage/second_server.png"
    }
   },
@@ -362,6 +409,7 @@
     "sinr": "coverage/uma/sinr.png",
     "best_server": "coverage/uma/best_server.png",
     "handover": "coverage/uma/handover.png",
+    "overlap": "coverage/uma/overlap.png",
     "second_server": "coverage/uma/second_server.png"
    }
   },
@@ -374,6 +422,7 @@
     "sinr": "coverage/rma/sinr.png",
     "best_server": "coverage/rma/best_server.png",
     "handover": "coverage/rma/handover.png",
+    "overlap": "coverage/rma/overlap.png",
     "second_server": "coverage/rma/second_server.png"
    }
   },
@@ -386,6 +435,7 @@
     "sinr": "coverage/hata-suburban/sinr.png",
     "best_server": "coverage/hata-suburban/best_server.png",
     "handover": "coverage/hata-suburban/handover.png",
+    "overlap": "coverage/hata-suburban/overlap.png",
     "second_server": "coverage/hata-suburban/second_server.png"
    }
   },
@@ -398,6 +448,7 @@
     "sinr": "coverage/hata-rural/sinr.png",
     "best_server": "coverage/hata-rural/best_server.png",
     "handover": "coverage/hata-rural/handover.png",
+    "overlap": "coverage/hata-rural/overlap.png",
     "second_server": "coverage/hata-rural/second_server.png"
    }
   },
@@ -410,6 +461,7 @@
     "sinr": "coverage/fspl/sinr.png",
     "best_server": "coverage/fspl/best_server.png",
     "handover": "coverage/fspl/handover.png",
+    "overlap": "coverage/fspl/overlap.png",
     "second_server": "coverage/fspl/second_server.png"
    }
   }

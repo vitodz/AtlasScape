@@ -26,8 +26,15 @@ FAtlasDrivePlace FAtlasRoute::At(double TimeS) const
 	return Out;
 }
 
-FAtlasDriveResult FAtlasRoute::Simulate(TFunctionRef<FAtlasDriveLevels(const FVector2D&)> Best, TFunctionRef<bool(int32, const FVector2D&, float&)> Level) const
+FAtlasDriveResult FAtlasRoute::Simulate(TFunctionRef<FAtlasDriveLevels(const FVector2D&)> Best, TFunctionRef<bool(int32, const FVector2D&, float&)> Level,
+	const TArray<FAtlasDriveCell>& Cells, const FAtlasIdleSettings& Settings) const
 {
+	std::vector<atlasscape::DriveCell> Places;
+	for (const FAtlasDriveCell& C : Cells) { Places.push_back({C.At.X, C.At.Y, C.Site}); }
+	atlasscape::DriveSettings Cfg;
+	Cfg.minRsrpDbm = Settings.MinRsrpDbm;
+	Cfg.hysteresisDb = Settings.HysteresisDb;
+	Cfg.reselectionS = Settings.ReselectionS;
 	const atlasscape::DriveResult R = atlasscape::simulateDrive(Impl->Route,
 		[&Best](double X, double Y)
 		{
@@ -35,7 +42,8 @@ FAtlasDriveResult FAtlasRoute::Simulate(TFunctionRef<FAtlasDriveLevels(const FVe
 			atlasscape::DriveLevels Out;
 			Out.cell = L.Cell;
 			Out.rsrpDbm = L.RsrpDbm;
-			Out.sinrDb = L.SinrDb;
+			Out.dominanceDb = L.DominanceDb;
+			Out.closeCells = L.CloseCells;
 			return Out;
 		},
 		[&Level](int Cell, double X, double Y, double& Dbm)
@@ -44,21 +52,32 @@ FAtlasDriveResult FAtlasRoute::Simulate(TFunctionRef<FAtlasDriveLevels(const FVe
 			if (!Level(Cell, FVector2D(X, Y), V)) { return false; }
 			Dbm = V;
 			return true;
-		});
+		}, Places, Cfg);
 	FAtlasDriveResult Out;
 	Out.Samples.Reserve(static_cast<int32>(R.samples.size()));
 	for (const atlasscape::DriveSample& S : R.samples)
 	{
-		Out.Samples.Add({S.timeS, S.cell, static_cast<float>(S.rsrpDbm), static_cast<float>(S.sinrDb), S.tunnel});
+		FAtlasDriveSample& To = Out.Samples.AddDefaulted_GetRef();
+		To.TimeS = S.timeS;
+		To.Cell = S.cell;
+		To.RsrpDbm = static_cast<float>(S.rsrpDbm);
+		To.DominanceDb = static_cast<float>(S.dominanceDb);
+		To.CloseCells = S.closeCells;
+		To.SiteDistanceM = S.siteDistanceM;
+		To.bTunnel = S.tunnel;
+		To.bWeakDominance = S.weakDominance;
+		To.bPollution = S.pollution;
+		To.bOvershoot = S.overshoot;
 	}
-	for (const atlasscape::DriveHandover& H : R.handovers) { Out.Handovers.Add({H.timeS, H.from, H.to, H.pingPong}); }
-	Out.PingPongs = R.pingPongs;
+	for (const atlasscape::DriveReselection& X : R.reselections) { Out.Reselections.Add({X.timeS, X.from, X.to}); }
 	Out.Cells = R.cells;
 	Out.MeanRsrpDbm = static_cast<float>(R.meanRsrpDbm);
 	Out.MinRsrpDbm = static_cast<float>(R.minRsrpDbm);
-	Out.MeanSinrDb = static_cast<float>(R.meanSinrDb);
 	Out.GoodShare = static_cast<float>(R.goodShare);
 	Out.NoServiceShare = static_cast<float>(R.noServiceShare);
+	Out.WeakDominanceShare = static_cast<float>(R.weakDominanceShare);
+	Out.PollutionShare = static_cast<float>(R.pollutionShare);
+	Out.OvershootShare = static_cast<float>(R.overshootShare);
 	Out.bAnyService = R.anyService;
 	return Out;
 }

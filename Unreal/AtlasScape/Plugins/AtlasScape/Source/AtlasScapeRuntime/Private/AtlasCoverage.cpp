@@ -25,6 +25,7 @@ FString FAtlasCoverageLayer::Describe(uint8 Code) const
 	const FAtlasCoverageEntry* Entry = EntryFor(Code);
 	if (!Entry) { return TEXT("No service"); }
 	if (Id == TEXT("handover") && Code == 255) { return TEXT("No other cell"); }
+	if (Id == TEXT("overlap")) { return Code < 6 ? FString::Printf(TEXT("%d within 6 dB"), Code) : FString(TEXT("6 or more within 6 dB")); }
 	return bSectors ? Entry->Label : FString::Printf(TEXT("%.1f %s"), Offset + Code * Scale, *Unit);
 }
 
@@ -110,7 +111,7 @@ bool FAtlasCoverage::SetResult(const FAtlasRadioResult& R, double OriginE, doubl
 	for (FAtlasCoverageLayer& L : Layers)
 	{
 		const TArray<float>* Values = L.Id == TEXT("rsrp") ? &R.Rsrp : L.Id == TEXT("sinr") ? &R.Sinr
-			: L.Id == TEXT("handover") ? &R.Handover : nullptr;
+			: L.Id == TEXT("handover") ? &R.Handover : L.Id == TEXT("overlap") ? &R.Overlap : nullptr;
 		if (!Values && !L.bSectors) { continue; }
 		TArray<uint8> Codes;
 		Codes.SetNumUninitialized(Cols * Rows);

@@ -13,31 +13,49 @@ struct FAtlasDrivePlace
 struct FAtlasDriveSample
 {
 	double TimeS = 0;
-	int32 Cell = INDEX_NONE;   // none = no service
-	float RsrpDbm = 0.f, SinrDb = 0.f;
+	int32 Cell = INDEX_NONE;   // cell the phone camps on, none = no service
+	float RsrpDbm = 0.f;
+	float DominanceDb = 99.f;  // best cell above the next one, 99 = no other cell
+	int32 CloseCells = 0;      // cells within 6 dB of the best one, best included
+	double SiteDistanceM = 0;
 	bool bTunnel = false;      // no prediction there
+	bool bWeakDominance = false, bPollution = false, bOvershoot = false;
 };
 
-struct FAtlasDriveHandover
+struct FAtlasDriveReselection
 {
 	double TimeS = 0;
 	int32 From = INDEX_NONE, To = INDEX_NONE;
-	bool bPingPong = false;
 };
 
 struct FAtlasDriveResult
 {
 	TArray<FAtlasDriveSample> Samples;
-	TArray<FAtlasDriveHandover> Handovers;
-	int32 PingPongs = 0, Cells = 0;
-	float MeanRsrpDbm = 0.f, MinRsrpDbm = 0.f, MeanSinrDb = 0.f, GoodShare = 0.f, NoServiceShare = 0.f;
+	TArray<FAtlasDriveReselection> Reselections;
+	int32 Cells = 0;
+	float MeanRsrpDbm = 0.f, MinRsrpDbm = 0.f;
+	float GoodShare = 0.f, NoServiceShare = 0.f, WeakDominanceShare = 0.f, PollutionShare = 0.f, OvershootShare = 0.f;
 	bool bAnyService = false;
 };
 
 struct FAtlasDriveLevels
 {
 	int32 Cell = INDEX_NONE;
-	float RsrpDbm = 0.f, SinrDb = 0.f;
+	float RsrpDbm = 0.f, DominanceDb = 99.f;
+	int32 CloseCells = 0;
+};
+
+// Place of the antenna of a cell on the map. Cells of one mast share the site number.
+struct FAtlasDriveCell
+{
+	FVector2D At = FVector2D::ZeroVector;
+	int32 Site = INDEX_NONE;
+};
+
+// Idle mode of LTE: Qrxlevmin, Qhyst and Treselection.
+struct FAtlasIdleSettings
+{
+	float MinRsrpDbm = -120.f, HysteresisDb = 4.f, ReselectionS = 1.f;
 };
 
 class ATLASSCAPECORE_API FAtlasRoute
@@ -49,8 +67,9 @@ public:
 	double DurationS() const;
 	double LengthM() const;
 	bool IsAgainstOneWay() const;
-	// Best: best cell at a place. Level: RSRP of one given cell there, false if it is not received.
-	FAtlasDriveResult Simulate(TFunctionRef<FAtlasDriveLevels(const FVector2D&)> Best, TFunctionRef<bool(int32, const FVector2D&, float&)> Level) const;
+	// Best: best cell at a place. Level: RSRP of one given cell there, false if it is not received. Cells: place of every cell, by number.
+	FAtlasDriveResult Simulate(TFunctionRef<FAtlasDriveLevels(const FVector2D&)> Best, TFunctionRef<bool(int32, const FVector2D&, float&)> Level,
+		const TArray<FAtlasDriveCell>& Cells, const FAtlasIdleSettings& Settings) const;
 
 private:
 	friend class FAtlasRoadNetwork;

@@ -380,6 +380,9 @@ public:
             r->setNoData(-1.0f);
             r->setPixelType(Raster::PixelType::Int16);
         }
+        out_.overlap = Raster(g.cols, g.rows, g.ref, 0.0f);
+        out_.overlap.setNoData(0.0f);
+        out_.overlap.setPixelType(Raster::PixelType::Int16);
         for (const auto& s : sectors) byFreq_[s.freqMhz].resize(out_.bestRsrp.data().size());
     }
 
@@ -412,7 +415,9 @@ public:
             out_.sinr.data()[i] = static_cast<float>(10.0 * std::log10(sMw / (iMw + noiseMw)));
             out_.secondServer.data()[i] = static_cast<float>(f.second);
             out_.handoverMargin.data()[i] =
-                f.second < 0 ? CoverageResult::kNoOtherCell : out_.bestRsrp.data()[i] - f.secondDbm;
+                f.second < 0 ? CoverageResult::kNoOtherCell : out_.bestRsrp.data()[i] - f.level[1];
+            out_.overlap.data()[i] = static_cast<float>(std::count_if(f.level, f.level + CoverageResult::kMaxOverlap,
+                [&](float v) { return v != kNoData && f.level[0] - v <= CoverageResult::kOverlapDb; }));
             rsrpSum[si] += out_.bestRsrp.data()[i];
             ++count[si];
         }
@@ -439,14 +444,17 @@ private:
             // Behind two antennas of a site the levels are often equal: compared with the same
             // precision, the first sector always wins instead of a random one.
             const float level = static_cast<float>(rsrp);
-            if (level > f.firstDbm) {
-                f.secondDbm = f.firstDbm;
+            if (level > f.level[0]) {
                 f.second = f.first;
-                f.firstDbm = level;
                 f.first = static_cast<int>(si);
-            } else if (level > f.secondDbm) {
-                f.secondDbm = level;
+            } else if (level > f.level[1]) {
                 f.second = static_cast<int>(si);
+            }
+            constexpr int kKept = CoverageResult::kMaxOverlap;
+            if (level > f.level[kKept - 1]) {
+                int k = kKept - 1;
+                for (; k > 0 && level > f.level[k - 1]; --k) f.level[k] = f.level[k - 1];
+                f.level[k] = level;
             }
             float& best = out_.bestRsrp.data()[i];
             if (best == kNoData || level > best) {
@@ -459,10 +467,10 @@ private:
 
     const Grid& g_;
     CoverageResult out_;
-    // One pixel on one frequency: total power and the two strongest sectors.
+    // One pixel on one frequency: total power, the strongest levels in order and the two strongest sectors.
     struct Carrier {
         double sumMw = 0;
-        float firstDbm = kNoData, secondDbm = kNoData;
+        float level[CoverageResult::kMaxOverlap] = {kNoData, kNoData, kNoData, kNoData, kNoData, kNoData};
         int first = -1, second = -1;
     };
     std::map<double, std::vector<Carrier>> byFreq_;

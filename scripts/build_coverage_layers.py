@@ -3,7 +3,7 @@
 
     python build_coverage_layers.py --results ../Data/results/alger_demo --pack ../Data/tilepack/alger
 
-Reads rsrp.bil, sinr.bil, best_server.bil, handover.bil, second_server.bil and sectors_report.csv
+Reads rsrp.bil, sinr.bil, best_server.bil, handover.bil, overlap.bil, second_server.bil and sectors_report.csv
 written by "atlasscape coverage"
 and writes, for the area of the pack only:
   coverage/<layer>.png    8-bit codes, row 0 = north, 0 = no service
@@ -12,6 +12,7 @@ and writes, for the area of the pack only:
      sector = sectors[code - 1]         (best_server)
      handover = level of the best cell minus the next one on the same frequency, in dB;
                 code 255 = no other cell
+     overlap = number of cells within 6 dB of the best one, best included (6 = 6 or more)
   coverage/second_server.png  that next cell, coded like best_server
 With --models (see compute_coverage.py), the same images for each other propagation model, in
 coverage/<model>/, listed under "models" in coverage.json.
@@ -38,6 +39,9 @@ SINR = [(20, (0, 97, 0), ">= 20 dB"), (13, (0, 170, 0), "13 .. 20 dB"), (5, (170
 HANDOVER_DB = 3
 HANDOVER = [(6, (70, 130, 180), ">= 6 dB, one clear cell"), (HANDOVER_DB, (255, 200, 0), "3 .. 6 dB, near a handover"),
             (None, (214, 0, 140), "< 3 dB, handover zone")]
+# Pilot pollution: too many cells at nearly the same level (kOverlapDb in Core/include/atlasscape/coverage.h).
+OVERLAP = [(4, (214, 0, 140), "4 cells or more: pollution"), (3, (255, 110, 0), "3 cells"), (2, (255, 200, 0), "2 cells"),
+           (None, (70, 130, 180), "1 clear cell")]
 # id, label, unit, offset, scale, legend
 VALUE_LAYERS = [("rsrp", "RSRP level", "dBm", -150.5, 0.5, RSRP), ("sinr", "SINR ratio", "dB", -30.25, 0.25, SINR)]
 
@@ -203,6 +207,9 @@ def main():
         layers.append({"id": "handover", "file": save("handover", encode(*read(m["results"], "handover"), -0.25, 0.25)),
                        "label": "Handover zones", "unit": "dB", "offset": -0.25, "scale": 0.25, "alone": 255,
                        "legend": [{"min": k if k is not None else -1000, "color": list(c), "label": t} for k, c, t in HANDOVER]})
+        layers.append({"id": "overlap", "file": save("overlap", encode(*read(m["results"], "overlap"), 0, 1)),
+                       "label": "Pilot pollution", "unit": "cells", "offset": 0, "scale": 1,
+                       "legend": [{"min": k if k is not None else -1000, "color": list(c), "label": t} for k, c, t in OVERLAP]})
         second = save("second_server", sector_codes(read(m["results"], "second_server")[0]))
         if index is None:
             index = {"format": "AtlasScape coverage 1", "grid": grid, "layers": layers,

@@ -84,8 +84,9 @@ camera at its height, along its azimuth and tilt. With a cell selected, in that 
 outside, click the ground or a building to read the predicted RSRP and SINR of the coverage
 map at that place, and the next cell. The **Handover zones** layer shows where two cells of
 the same frequency are within 3 dB, and the details of a cell list its handover neighbours.
-This comes from the predicted levels only: no time to trigger, no measured handovers. Maps
-built before this layer existed need `build_area.py` once more. The page reads `viewer/pack/cells.json` again every 30 seconds: if an
+This comes from the predicted levels only: no time to trigger, no measured handovers. The
+**Pilot pollution** layer counts the cells within 6 dB of the best one. Maps built before these
+layers existed need `python scripts/compute_coverage.py <map folder>` once more. The page reads `viewer/pack/cells.json` again every 30 seconds: if an
 export replaces this file, the details are updated.
 
 ## 6. See the map

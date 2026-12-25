@@ -239,8 +239,22 @@ bool RoadNetwork::route(const std::vector<RouteStop>& stops, Route& out, std::st
     return true;
 }
 
+namespace {
+
+// Number of other sites nearer than the site of this cell.
+int nearerSites(const std::vector<DriveCell>& cells, int cell, double x, double y, double& distanceM) {
+    distanceM = std::hypot(cells[cell].x - x, cells[cell].y - y);
+    std::set<int> sites;
+    for (const DriveCell& c : cells)
+        if (c.site != cells[cell].site && std::hypot(c.x - x, c.y - y) < distanceM) sites.insert(c.site);
+    return static_cast<int>(sites.size());
+}
+
+}  // namespace
+
 DriveResult simulateDrive(const Route& route, const std::function<DriveLevels(double, double)>& best,
-                          const std::function<bool(int, double, double, double&)>& level, const DriveSettings& cfg) {
+                          const std::function<bool(int, double, double, double&)>& level,
+                          const std::vector<DriveCell>& cells, const DriveSettings& cfg) {
     DriveResult r;
     if (route.points.size() < 2) return r;
     const double end = route.durationS();
@@ -248,8 +262,13 @@ DriveResult simulateDrive(const Route& route, const std::function<DriveLevels(do
     int serving = -1, wanted = -1;
     double since = 0;
     std::set<int> used;
-    int served = 0, measured = 0, good = 0;
-    double sumRsrp = 0, sumSinr = 0;
+    int served = 0, measured = 0, good = 0, weak = 0, polluted = 0, overshot = 0;
+    double sumRsrp = 0;
+    const auto change = [&](double t, int to) {
+        r.reselections.push_back({t, serving, to});
+        serving = to;
+        wanted = -1;
+    };
     for (int i = 0;; ++i) {
         const double t = std::min(end, i * cfg.measureS);
         const RoutePlace p = route.at(t);
@@ -260,41 +279,39 @@ DriveResult simulateDrive(const Route& route, const std::function<DriveLevels(do
             wanted = -1;  // the model says nothing about tunnels: the phone keeps its cell
         } else {
             const DriveLevels b = best(p.x, p.y);
+            const bool suitable = b.cell >= 0 && b.rsrpDbm > cfg.minRsrpDbm;
             double own = b.rsrpDbm;
-            if (b.cell < 0) {
-                serving = wanted = -1;
+            if (!suitable) {
+                serving = wanted = -1;  // even the best cell is too weak
             } else if (serving < 0) {
                 serving = b.cell;
-            } else if (b.cell != serving) {
-                const bool received = level(serving, p.x, p.y, own);
-                if (received && b.rsrpDbm - own < cfg.hysteresisDb) {
-                    wanted = -1;
-                } else if (received && wanted != b.cell) {
+                wanted = -1;
+            } else if (b.cell == serving) {
+                wanted = -1;
+            } else if (!level(serving, p.x, p.y, own) || own <= cfg.minRsrpDbm) {
+                change(t, b.cell);  // its cell is lost: a new one at once
+                own = b.rsrpDbm;
+            } else if (b.rsrpDbm - own <= cfg.hysteresisDb) {
+                wanted = -1;
+            } else {
+                if (wanted != b.cell) {
                     wanted = b.cell;
                     since = t;
-                } else if (!received || t - since >= cfg.timeToTriggerS - 1e-9) {  // lost: at once
-                    DriveHandover h;
-                    h.timeS = t;
-                    h.from = serving;
-                    h.to = b.cell;
-                    h.pingPong = !r.handovers.empty() && r.handovers.back().from == b.cell &&
-                                 r.handovers.back().to == serving && t - r.handovers.back().timeS < cfg.pingPongS;
-                    r.pingPongs += h.pingPong;
-                    r.handovers.push_back(h);
-                    serving = b.cell;
-                    wanted = -1;
+                }
+                if (t - since >= cfg.reselectionS - 1e-9) {
+                    change(t, b.cell);
                     own = b.rsrpDbm;
                 }
-            } else {
-                wanted = -1;
             }
             s.cell = serving;
             if (serving >= 0) {
-                // Same interference as the calculation, seen from the serving cell: the best cell joins the others.
-                const double mb = std::pow(10, b.rsrpDbm / 10), mo = std::pow(10, own / 10);
-                const double noise = mb / std::pow(10, b.sinrDb / 10) + cfg.load * std::max(0.0, mb - mo);
                 s.rsrpDbm = own;
-                s.sinrDb = 10 * std::log10(mo / noise);
+                s.dominanceDb = b.dominanceDb;
+                s.closeCells = b.closeCells;
+                s.weakDominance = b.dominanceDb < cfg.weakDominanceDb;
+                s.pollution = b.closeCells >= cfg.pollutionCells;
+                if (serving < static_cast<int>(cells.size()))
+                    s.overshoot = nearerSites(cells, serving, p.x, p.y, s.siteDistanceM) >= cfg.overshootSites;
             }
         }
         if (i % every == 0 || t >= end) {
@@ -306,8 +323,10 @@ DriveResult simulateDrive(const Route& route, const std::function<DriveLevels(do
                     r.minRsrpDbm = served ? std::min(r.minRsrpDbm, s.rsrpDbm) : s.rsrpDbm;
                     ++served;
                     sumRsrp += s.rsrpDbm;
-                    sumSinr += s.sinrDb;
                     good += s.rsrpDbm >= cfg.goodRsrpDbm;
+                    weak += s.weakDominance;
+                    polluted += s.pollution;
+                    overshot += s.overshoot;
                 }
             }
         }
@@ -315,13 +334,14 @@ DriveResult simulateDrive(const Route& route, const std::function<DriveLevels(do
     }
     r.cells = static_cast<int>(used.size());
     r.anyService = served > 0;
-    if (served) {
-        r.meanRsrpDbm = sumRsrp / served;
-        r.meanSinrDb = sumSinr / served;
-    }
+    if (served) r.meanRsrpDbm = sumRsrp / served;
     if (measured) {
-        r.goodShare = static_cast<double>(good) / measured;
-        r.noServiceShare = 1.0 - static_cast<double>(served) / measured;
+        const double n = measured;
+        r.goodShare = good / n;
+        r.noServiceShare = 1.0 - served / n;
+        r.weakDominanceShare = weak / n;
+        r.pollutionShare = polluted / n;
+        r.overshootShare = overshot / n;
     }
     return r;
 }

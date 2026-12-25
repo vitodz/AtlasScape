@@ -304,7 +304,7 @@ void AAtlasHUD::DrawPicker(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 		[WeakPC]() { if (WeakPC.IsValid()) { WeakPC->bOverflight = !WeakPC->bOverflight; } }});
 }
 
-// Route, places already driven in the colours of the layer, handovers, and a line to the serving site.
+// Route, places already driven in the colours of the layer, reselections, and a line to the serving site.
 void AAtlasHUD::DrawDriveMarks(AAtlasPlayerController& PC)
 {
 	const AAtlasDriveTest* D = PC.Drive;
@@ -325,8 +325,8 @@ void AAtlasHUD::DrawDriveMarks(AAtlasPlayerController& PC)
 	for (int32 i = Now + 1; i < Places.Num(); ++i) { Mark(Places[i], Dark, FLinearColor::White, 1.5f, 1.5f, &Last); }
 	Last = FVector2D(-1e6, -1e6);
 	for (int32 i = 0; i <= Now && i < Places.Num(); ++i) { Mark(Places[i], Dark, D->SampleColor(Samples[i]), 3.5f, 1.5f, &Last); }
-	const TArray<FAtlasDriveHandover>& Handovers = D->GetResult().Handovers;
-	for (int32 i = 0; i < Handovers.Num(); ++i) { if (Samples.IsValidIndex(Now) && Handovers[i].TimeS <= Samples[Now].TimeS + 1e-6) { Mark(D->GetHandoverPlaces()[i], FLinearColor::White, Pink, 5.5f, 2.f, nullptr); } }
+	const TArray<FAtlasDriveReselection>& Changes = D->GetResult().Reselections;
+	for (int32 i = 0; i < Changes.Num(); ++i) { if (Samples.IsValidIndex(Now) && Changes[i].TimeS <= Samples[Now].TimeS + 1e-6) { Mark(D->GetReselectionPlaces()[i], FLinearColor::White, Pink, 5.5f, 2.f, nullptr); } }
 	for (const FVector& Stop : D->GetStopPlaces()) { Mark(Stop, FLinearColor::White, Blue, 5.5f, 2.f, nullptr); }
 	FVector2D A, B;
 	if (const AAtlasSite* Site = D->CurrentSite())
@@ -350,7 +350,7 @@ void AAtlasHUD::DrawDrivePanel(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
 	const float Pad = 10.f, W = FMath::Min(640.f * TextScale, Canvas->ClipX - 24.f), Line = LineHeight() + 3.f, Graph = 90.f * TextScale;
 	const bool bResult = D->HasResult();
-	const float H = 2 * Pad + 2 * Line + (bResult ? 5 * Line + Graph + 8.f + Row : 0.f);
+	const float H = 2 * Pad + 2 * Line + (bResult ? 6 * Line + Graph + 14.f + 2 * Row : 0.f);
 	const float X = (Canvas->ClipX - W) / 2, Top = Canvas->ClipY - H - 40.f;
 	const FBox2D Panel(FVector2D(X, Top), FVector2D(X + W, Top + H));
 	DrawRect(FLinearColor(0.02f, 0.05f, 0.1f, 0.85f), X, Top, W, H);
@@ -359,7 +359,7 @@ void AAtlasHUD::DrawDrivePanel(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 	float Y = Top + Pad;
 	auto Text = [&](const FString& T, const FLinearColor& C = FLinearColor::White) { DrawText(T, C, X + Pad, Y, Font, TextScale); Y += Line; };
 	const FLinearColor Accent(1.f, 0.36f, 0.05f, 1.f), Pink(1.f, 0.2f, 0.55f, 1.f);
-	Text(TEXT("Simulated drive test"), Accent);
+	Text(TEXT("Simulated drive test, idle mode"), Accent);
 	Text(D->HasRoute() && !bResult ? FString(TEXT("Computing...")) : D->Message);
 	if (!bResult) { return; }
 
@@ -369,12 +369,22 @@ void AAtlasHUD::DrawDrivePanel(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 	auto Clock = [](double T) { return FString::Printf(TEXT("%d:%02d"), FMath::FloorToInt32(T / 60), FMath::FloorToInt32(T) % 60); };
 	const double End = D->GetDurationS();
 	Text(FString::Printf(TEXT("%s / %s   %.2f km   %.0f km/h"), *Clock(D->TimeS), *Clock(End), P.DistanceM / 1000, P.Kmh));
-	FString Now = S.bTunnel ? FString(TEXT("Tunnel: no prediction")) : S.Cell == INDEX_NONE ? FString(TEXT("No service"))
-		: FString::Printf(TEXT("RSRP %.1f dBm   SINR %.1f dB   cell %s"), S.RsrpDbm, S.SinrDb, *D->CellName(S.Cell));
-	const FAtlasDriveHandover* Just = nullptr;
-	for (const FAtlasDriveHandover& Ho : R.Handovers) { if (Ho.TimeS <= S.TimeS + 1e-6 && D->TimeS - Ho.TimeS < 8.0) { Just = &Ho; } }
-	if (Just) { Now += FString::Printf(TEXT("   %s from %s"), Just->bPingPong ? TEXT("ping-pong") : TEXT("handover"), *D->CellName(Just->From)); }
+	FString Now = S.bTunnel ? FString(TEXT("Tunnel: no prediction")) : S.Cell == INDEX_NONE ? FString(TEXT("No service: below Qrxlevmin"))
+		: FString::Printf(TEXT("RSRP %.1f dBm   cell %s, %.1f km away"), S.RsrpDbm, *D->CellName(S.Cell), S.SiteDistanceM / 1000);
+	const FAtlasDriveReselection* Just = nullptr;
+	for (const FAtlasDriveReselection& Ho : R.Reselections) { if (Ho.TimeS <= S.TimeS + 1e-6 && D->TimeS - Ho.TimeS < 8.0) { Just = &Ho; } }
+	if (Just) { Now += FString::Printf(TEXT("   reselection from %s"), *D->CellName(Just->From)); }
 	Text(Now, Just ? Pink : FLinearColor::White);
+	FString Clear;
+	if (!S.bTunnel && S.Cell != INDEX_NONE)
+	{
+		Clear = S.DominanceDb >= 99.f ? FString(TEXT("No other cell")) : FString::Printf(TEXT("Best cell %.1f dB above the next"), S.DominanceDb);
+		if (S.CloseCells > 1) { Clear += FString::Printf(TEXT("   %d%s cells within 6 dB"), S.CloseCells, S.CloseCells < 6 ? TEXT("") : TEXT("+")); }
+		if (S.bWeakDominance) { Clear += TEXT("   WEAK DOMINANCE"); }
+		if (S.bPollution) { Clear += TEXT("   PILOT POLLUTION"); }
+		if (S.bOvershoot) { Clear += TEXT("   OVERSHOOTING"); }
+	}
+	Text(Clear, S.bWeakDominance || S.bPollution || S.bOvershoot ? Accent : FLinearColor::White);
 
 	// RSRP along the route; a click moves the car there.
 	const float Gx = X + Pad, Gw = W - 2 * Pad, Gy = Y + 2.f;
@@ -386,7 +396,9 @@ void AAtlasHUD::DrawDrivePanel(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 		DrawLine(Gx, Py(V), Gx + Gw, Py(V), FLinearColor(1, 1, 1, 0.25f), 1.f);
 		DrawText(FString::Printf(TEXT("%.0f"), V), FLinearColor(1, 1, 1, 0.5f), Gx + 3.f, Py(V), Font, TextScale * 0.8f);
 	}
-	for (const FAtlasDriveHandover& Ho : R.Handovers) { DrawLine(Px(Ho.TimeS), Gy, Px(Ho.TimeS), Gy + Graph, Pink * FLinearColor(1, 1, 1, 0.6f), 1.f); }
+	const FAtlasIdleSettings Idle = D->GetIdleSettings();
+	DrawLine(Gx, Py(Idle.MinRsrpDbm), Gx + Gw, Py(Idle.MinRsrpDbm), FLinearColor(1.f, 0.3f, 0.2f, 0.8f), 1.f);
+	for (const FAtlasDriveReselection& Ho : R.Reselections) { DrawLine(Px(Ho.TimeS), Gy, Px(Ho.TimeS), Gy + Graph, Pink * FLinearColor(1, 1, 1, 0.6f), 1.f); }
 	const int32 Jump = FMath::Max(1, FMath::FloorToInt(R.Samples.Num() / Gw));
 	const FAtlasDriveSample* Before = nullptr;
 	for (int32 i = 0; i < R.Samples.Num(); i += Jump)
@@ -405,11 +417,19 @@ void AAtlasHUD::DrawDrivePanel(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 	Y = Gy + Graph + 5.f;
 	const FString Rsrp = R.bAnyService ? FString::Printf(TEXT("Mean RSRP %.1f dBm   lowest %.1f dBm   "), R.MeanRsrpDbm, R.MinRsrpDbm) : FString();
 	Text(FString::Printf(TEXT("Length %.1f km   %s-105 dBm or more: %.0f %%"), D->GetLengthM() / 1000, *Rsrp, R.GoodShare * 100));
-	Text((R.bAnyService ? FString::Printf(TEXT("Mean SINR %.1f dB   "), R.MeanSinrDb) : FString()) + FString::Printf(TEXT("Handovers %d (%d ping-pong)   Cells %d"), R.Handovers.Num(), R.PingPongs, R.Cells)
-		+ (R.NoServiceShare > 0 ? FString::Printf(TEXT("   No service %.0f %%"), R.NoServiceShare * 100) : FString()));
-	Text(D->GetRoute()->IsAgainstOneWay() ? TEXT("One-way streets ignored: no other way") : TEXT(""));
+	Text(FString::Printf(TEXT("No service %.0f %%   Reselections %d   Cells %d%s"), R.NoServiceShare * 100, R.Reselections.Num(), R.Cells,
+		D->GetRoute()->IsAgainstOneWay() ? TEXT("   One-way streets ignored: no other way") : TEXT("")));
+	Text(FString::Printf(TEXT("Weak dominance %.0f %%   %sOvershooting %.0f %%"), R.WeakDominanceShare * 100,
+		Pack.FindCoverageLayer(TEXT("overlap")) ? *FString::Printf(TEXT("Pilot pollution %.0f %%   "), R.PollutionShare * 100) : TEXT(""), R.OvershootShare * 100));
 
+	// Idle settings: a click takes the next value.
+	auto Next = [](TArray<float> Values, float Now) { const int32 i = Values.Find(Now); return Values[(i + 1) % Values.Num()]; };
 	float Cx = X + Pad;
+	Cx += DrawButton(Cx, Y, FString::Printf(TEXT("Qrxlevmin %.0f dBm"), Idle.MinRsrpDbm), false, [WeakD, Idle, Next]() { if (WeakD.IsValid()) { WeakD->SetIdleSettings(Next({-110.f, -115.f, -120.f, -125.f, -130.f, -140.f}, Idle.MinRsrpDbm), Idle.HysteresisDb, Idle.ReselectionS); } }) + 4.f;
+	Cx += DrawButton(Cx, Y, FString::Printf(TEXT("Qhyst %.0f dB"), Idle.HysteresisDb), false, [WeakD, Idle, Next]() { if (WeakD.IsValid()) { WeakD->SetIdleSettings(Idle.MinRsrpDbm, Next({0.f, 2.f, 4.f, 6.f}, Idle.HysteresisDb), Idle.ReselectionS); } }) + 4.f;
+	DrawButton(Cx, Y, FString::Printf(TEXT("Treselection %.0f s"), Idle.ReselectionS), false, [WeakD, Idle, Next]() { if (WeakD.IsValid()) { WeakD->SetIdleSettings(Idle.MinRsrpDbm, Idle.HysteresisDb, Next({1.f, 2.f, 5.f}, Idle.ReselectionS)); } });
+	Y += Row;
+	Cx = X + Pad;
 	const bool bPlay = D->bPlaying;
 	Cx += DrawButton(Cx, Y, bPlay ? TEXT("Pause") : D->TimeS >= End ? TEXT("Replay") : D->TimeS > 0 ? TEXT("Continue") : TEXT("Start"), true, [Weak, bPlay]() { if (Weak.IsValid()) { Weak->PlayDrive(!bPlay); } }) + 14.f;
 	for (const float V : {1.f, 5.f, 20.f, 60.f}) { Cx += DrawButton(Cx, Y, FString::Printf(TEXT("x%.0f"), V), D->Speed == V, [WeakD, V]() { if (WeakD.IsValid()) { WeakD->Speed = V; } }) + 4.f; }
