@@ -543,7 +543,7 @@ async function start(){
     s.ground=hit.point.y;
     const m=siteMesh(s); m.position.set(s.x,s.ground,s.z); sites.add(m);
     m.userData.ant=new THREE.Vector3(s.x,s.ground+ +s.h,s.z);
-    const el=document.createElement('button'); el.className='lbl'; el.textContent=s.id; el.addEventListener('click',()=>showSite(m)); view.appendChild(el); labels.push([el,m]);
+    const el=document.createElement('button'); el.className='lbl'; el.textContent=s.id; el.addEventListener('click',()=>pickSite(m)); view.appendChild(el); labels.push([el,m]);
   }
   $('siteN').textContent=`${sites.children.length} site(s) on the map`+(outside?`, ${outside} outside the area`:'');
   assetUrl=url; fillPick(); applyScale(); home(true); $('load').remove(); offerTour();
@@ -599,8 +599,14 @@ renderer.domElement.addEventListener('click',e=>{
   const hit=sites.visible&&ray.intersectObject(sites,true).find(h=>!cell||h.object.geometry.type!=='ConeGeometry');
   if(!hit){ if(!fly) probe(e); return; }
   let o=hit.object, c=null; while(o.parent!==sites){ c=c||o.userData.cell; o=o.parent; }
-  if(c) showCell(o,c); else showSite(o);
+  pickSite(o,c);
 });
+// A mast or a name on the map: selects it, and a second click on it leaves it. Another antenna of the same site selects its cell.
+let picked=null, pickedAt=0;
+function pickSite(m,c=null){
+  const twice=picked===m&&performance.now()-pickedAt<400; picked=m; pickedAt=performance.now(); if(twice) return;   // double click: counts once
+  if(!pov&&selected===m&&(!c||cell&&c.az===cell.az)) closeInfo(); else if(c) showCell(m,c); else showSite(m);
+}
 let cell=null, info=null, infoText='';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const fmt=v=>v==null?'—':(+v).toLocaleString('en-GB',{maximumFractionDigits:2});
@@ -1305,7 +1311,7 @@ function makeSteps(){
     has('best_server')&&{t:'Which site covers this place?',b:`${touch?'Tap the map':'Move the mouse over the map, or click to keep the answer'}: the site and cell that cover the place appear. If the site is out of view, an arrow points to it. ${press} the arrow: the camera steps back until you see both.`,
       async go(run){ tourOut(); setLayer('best_server'); const q=farPlace(); if(!q) return; const s=q.srv.m.userData, d=away(q.srv.m,q.at), ux=(q.at.x-s.x)/d, uz=(q.at.z-s.z)/d, x=q.at.x-ux*350, z=q.at.z-uz*350;
         flyTo(new THREE.Vector3(x,Math.max(q.at.y+330,(groundAt(x,z)??0)+100),z),q.at); if(await landed(run)){ point=q; shinePoint(); showPoint(); } }},
-    {t:'Choose a site',b:`${press} a mast on the map, or use the Site list. The camera flies to it${cov?', and the area it covers shines':''}.`,ring:'pick',go(){ exitPov(); showSite(a); }},
+    {t:'Choose a site',b:`${press} a mast on the map, or use the Site list. ${press} it again to leave it. The camera flies to it${cov?', and the area it covers shines':''}.`,ring:'pick',go(){ exitPov(); showSite(a); }},
     {t:'Choose a cell',b:'The blue outline shows where the antenna points. The card gives its frequency, azimuth, tilt, height and served area.',ring:'info',go(){ tourCell(a,c); }},
     cov&&{t:'Level at a place',b:`With a cell selected, ${press.toLowerCase()} the ground or a building: predicted RSRP, SINR, best cell and distance. The line shows if the antenna sees the place, past the terrain and the buildings: green clear, orange partly blocked, red blocked. Try it yourself.`,
       async go(run){ tourCell(a,c); if(await landed(run)) tourProbe(220); }},
