@@ -271,7 +271,7 @@ void AAtlasHUD::DrawPicker(AAtlasPlayerController& PC, AAtlasTilePack& Pack)
 	{
 		TWeakObjectPtr<AAtlasSite> S(Sites[i]);
 		const FString Name = Sites[i]->DisplayName.IsEmpty() ? Sites[i]->SiteId : Sites[i]->SiteId + TEXT("  ") + Sites[i]->DisplayName;
-		DrawButton(X + Pad, Ry, Name, Sites[i] == Sel, [WeakPC, S]() { if (WeakPC.IsValid() && S.IsValid()) { WeakPC->SelectSite(S.Get()); } }, W - 2 * Pad);
+		DrawButton(X + Pad, Ry, Name, Sites[i] == Sel, [WeakPC, S]() { if (WeakPC.IsValid() && S.IsValid()) { WeakPC->PickSite(S.Get()); } }, W - 2 * Pad);
 	}
 	for (int32 b = 0; b < Bands.Num(); ++b) { DrawText(Bands[b], FLinearColor(1, 1, 1, 0.8f), X + Pad, BandY[b] + 4.f, Font, TextScale); }
 	TWeakObjectPtr<AAtlasSite> WeakSel(Sel);

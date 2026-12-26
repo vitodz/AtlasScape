@@ -317,8 +317,7 @@ void AAtlasPlayerController::ClickMap(FVector2D Screen)
 	if (AAtlasSite* Site = Cast<AAtlasSite>(Hit.GetActor()))
 	{
 		const int32 Sector = Site->SectorOfComponent(Hit.GetComponent());
-		if (Sector != INDEX_NONE) { SelectSector(Site, Sector); }
-		else { SelectSite(Site); }
+		PickSite(Site, Sector);
 		return;
 	}
 	if (GetSelectedCell())
@@ -337,6 +336,21 @@ void AAtlasPlayerController::ClickMap(FVector2D Screen)
 	// The site that covers the place shines. An empty place or the sky: the light goes out.
 	SelectSite(nullptr);
 	ReadLevelAt(Screen);
+}
+
+void AAtlasPlayerController::PickSite(AAtlasSite* Site, int32 Sector)
+{
+	if (!IsValid(Site)) { return; }
+	const double Now = FPlatformTime::Seconds();
+	const bool bTwice = PickedSite.Get() == Site && Now - PickedAt < 0.4;
+	PickedSite = Site;
+	PickedAt = Now;
+	if (bTwice) { return; }   // double click: counts once
+	const FAtlasSector* Cell = GetSelectedCell();
+	const bool bSame = !Site->Sectors.IsValidIndex(Sector) || (Cell && FMath::IsNearlyEqual(Site->Sectors[Sector].BaseAzimuthDeg, Cell->BaseAzimuthDeg, 0.5f));
+	if (!IsAntennaView() && SelectedSite == Site && bSame) { SelectSite(nullptr); }
+	else if (Site->Sectors.IsValidIndex(Sector)) { SelectSector(Site, Sector); }
+	else { SelectSite(Site); }
 }
 
 void AAtlasPlayerController::ReadLevelAt(FVector2D Screen)

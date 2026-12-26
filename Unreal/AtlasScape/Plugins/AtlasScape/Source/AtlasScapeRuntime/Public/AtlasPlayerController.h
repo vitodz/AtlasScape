@@ -95,6 +95,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") AAtlasTilePack* GetTilePack();
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void SelectSite(AAtlasSite* Site);
+	// Click on a site or one of its antennas: selects it, and a second click leaves it. Another antenna selects its cell.
+	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void PickSite(AAtlasSite* Site, int32 Sector = -1);
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void SelectBuilding(AAtlasBuildingTile* Tile, int32 Index);
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void SelectLandmark(AAtlasLandmark* Landmark);
 	UFUNCTION(BlueprintCallable, Category = "AtlasScape") void GoHome();
@@ -143,6 +145,8 @@ private:
 	bool bPointWaiting = false;   // the level of the cell was not ready
 	void UpdatePoint();
 	void UpdateLos();
+	TWeakObjectPtr<AAtlasSite> PickedSite;   // last one clicked
+	double PickedAt = 0;
 	FVector PointNormal = FVector::UpVector;   // of the clicked wall, roof or ground
 	TWeakObjectPtr<AAtlasSite> LosSite;
 	float LosFreq = 0.f;

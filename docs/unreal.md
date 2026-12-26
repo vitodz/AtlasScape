@@ -63,7 +63,7 @@ Click **Play**. You should see:
 | R | Show or hide the roads |
 | T | Open or close the simulated drive test |
 | Space | Start or pause the drive test |
-| Click a site or an antenna | Select the site or the cell; the area it covers shines |
+| Click a site or an antenna | Select the site or the cell; the area it covers shines. Click it again to leave it |
 | Click the map | Show the site that covers the place; its area shines |
 | Click an empty place or the sky | The light stops |
 | V | Enter or leave the view from the antenna |
